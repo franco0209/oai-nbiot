@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026): this file differs from OAI develop-nb-iot 677bbab. See git log. */
 /* Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
  * this work for additional information regarding copyright ownership.
@@ -93,6 +94,27 @@ int errno;
 #endif
 
 
+
+/* Ancla NB-IoT in-band (Narrowcast-NB): PRB que usa la capa fisica (RB_IoT_ID en phy_procedures_lte_eNb_NB_IoT.c). */
+#define NBIOT_ANCHOR_PRB 22
+/* eutra-CRS-SequenceInfo segun TS 36.213 Tabla 16.0-1: n'_PRB = n_PRB - floor(N_RB_DL/2). */
+/* La llamada periodica (output_handler_NB_IoT.c) pasa N_RB_DL=1; vale el de la configuracion (init_SI), que llega primero. */
+static long nbiot_crs_seq_info(uint16_t n_rb_arg, int prb)
+{
+  static uint16_t n_rb_cfg = 0;
+  uint16_t n_rb_dl;
+  if (n_rb_arg >= 6) n_rb_cfg = n_rb_arg;
+  n_rb_dl = n_rb_cfg ? n_rb_cfg : n_rb_arg;
+  static const int par[18]   = {-46,-41,-36,-31,-26,-21,-16,-11,-6,5,10,15,20,25,30,35,40,45};
+  static const int impar[14] = {-35,-30,-25,-20,-15,-10,-5,5,10,15,20,25,30,35};
+  int np = prb - (int)(n_rb_dl / 2), i;
+  if (n_rb_dl % 2 == 0) { for (i = 0; i < 18; i++) if (par[i] == np) return i; }
+  else                  { for (i = 0; i < 14; i++) if (impar[i] == np) return 18 + i; }
+  if (n_rb_arg >= 6) LOG_E(RRC, "[NB-IoT] PRB %d no es un ancla valida con N_RB_DL=%d (fuera de la rejilla de 100 kHz): "
+             "ningun terminal encontrara la celda. Usar N_RB_DL=25.\n", prb, n_rb_dl);
+  return 8; /* valor original de OAI: el laboratorio sin radio (50 PRB) queda igual que antes */
+}
+
 /*do_MIB_NB_NB_IoT*/
 uint8_t do_MIB_NB_IoT(
     rrc_eNB_carrier_data_NB_IoT_t *carrier,
@@ -144,7 +166,7 @@ uint8_t do_MIB_NB_IoT(
 
   //to be decided
   mib_NB_IoT->message.operationModeInfo_r13.present = MasterInformationBlock_NB__operationModeInfo_r13_PR_inband_SamePCI_r13;
-  mib_NB_IoT->message.operationModeInfo_r13.choice.inband_SamePCI_r13.eutra_CRS_SequenceInfo_r13 = 8;      /// TODO: take into account RB_index of NB-IoT
+  mib_NB_IoT->message.operationModeInfo_r13.choice.inband_SamePCI_r13.eutra_CRS_SequenceInfo_r13 = nbiot_crs_seq_info(N_RB_DL, NBIOT_ANCHOR_PRB); /* TS 36.213 Tabla 16.0-1 (Narrowcast-NB) */
 
  // printf("[MIB] Intialization of frame information ,sfn_MSB %x, hsfn_LSB %x\n",
  //        (uint32_t)sfn_MSB,

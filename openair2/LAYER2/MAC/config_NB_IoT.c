@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026): this file differs from OAI develop-nb-iot 677bbab. See git log. */
 
 /*! \file config_NB_IoT.c
  * \brief configuration primitives between RRC and MAC
@@ -117,7 +118,7 @@ void config_mib_fapi_NB_IoT(int                     physCellId,
     case MasterInformationBlock_NB__operationModeInfo_r13_PR_inband_SamePCI_r13:
       
       cfg->nb_iot_config.operating_mode.value  = 0;
-      cfg->nb_iot_config.prb_index.value       = mib_NB_IoT->message.operationModeInfo_r13.choice.inband_SamePCI_r13.eutra_CRS_SequenceInfo_r13; //see TS 36.213 ch 16.0
+      cfg->nb_iot_config.prb_index.value       = 22; /* PRB del ancla, igual que RB_IoT_ID de la capa fisica (Narrowcast-NB) */ //see TS 36.213 ch 16.0
       cfg->nb_iot_config.assumed_crs_aps.value = -1; //is not defined so we put a negative value
       
       if(eutraControlRegionSize == NULL)
