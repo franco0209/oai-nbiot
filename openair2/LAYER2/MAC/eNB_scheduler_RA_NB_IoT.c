@@ -9,6 +9,7 @@
  *
  */
 
+#include <string.h>
 #include "defs_NB_IoT.h"
 #include "proto_NB_IoT.h"
 #include "extern_NB_IoT.h"
@@ -25,6 +26,29 @@ unsigned char str9[] = "msg4(retransmit)";
 unsigned char str10[] = "ack_msg4(retransmit)";
 unsigned char str11[] = "msg3";
 unsigned char str12[] = "msg3(retransmit)";
+
+/* Narrowcast-NB: a random access that never completes must not keep its template
+ * for ever (there are only MAX_NUMBER_OF_UE_MAX_NB_IoT). When all are in use, take
+ * the oldest one out of whatever list holds it. */
+static uint32_t ra_age[MAX_NUMBER_OF_UE_MAX_NB_IoT];
+static uint32_t ra_count;
+
+static int recycle_oldest_ra(eNB_MAC_INST_NB_IoT *mac_inst){
+	RA_template_list_t *lists[3] = { &mac_inst->RA_msg2_list, &mac_inst->RA_msg3_list, &mac_inst->RA_msg4_list };
+	int i, k, oldest = 0;
+	for(i=1; i<MAX_NUMBER_OF_UE_MAX_NB_IoT; ++i)
+		if(ra_count - ra_age[i] > ra_count - ra_age[oldest]) oldest = i;
+	RA_TEMPLATE_NB_IoT *node = &mac_inst->RA_template[oldest];
+	for(k=0; k<3; ++k){
+		RA_TEMPLATE_NB_IoT *it = lists[k]->head;
+		while(it && it != node) it = it->next;
+		if(!it) continue;
+		if(node->prev) node->prev->next = node->next; else lists[k]->head = node->next;
+		if(node->next) node->next->prev = node->prev; else lists[k]->tail = node->prev;
+	}
+	memset(node, 0, sizeof(*node));
+	return oldest;
+}
 
 void init_RA_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, uint8_t preamble_index, ce_level_t ce_level, uint32_t sfn_id, uint16_t ta){
 
@@ -44,10 +68,12 @@ void init_RA_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, uint8_t preamble_index, ce_le
 	}
 
 	if(i==MAX_NUMBER_OF_UE_MAX_NB_IoT){
-		LOG_D(MAC,"[%04d][RA scheduler][MSG1] number of RA procedures is up to maximum..\n", mac_inst->current_subframe);
-		return ;
+		i = recycle_oldest_ra(mac_inst);
+		migrate_node = &mac_inst->RA_template[i];
+		LOG_I(MAC,"[RA scheduler][MSG1] no free RA template, recycling the oldest one\n");
 	}
 
+	ra_age[i] = ++ra_count;
 	migrate_node->active = 1;
 	migrate_node->preamble_index = preamble_index;
 	migrate_node->ce_level = ce_level;
