@@ -357,6 +357,8 @@ typedef struct rrc_eNB_ue_context_NB_IoT_s {
 typedef struct {
 
   // buffer that contains the encoded messages
+#define NBIOT_BCCH_BYTES 32
+  uint8_t sib1_hyper_msb;
   uint8_t							*MIB_NB_IoT;
   uint8_t							sizeof_MIB_NB_IoT;
 

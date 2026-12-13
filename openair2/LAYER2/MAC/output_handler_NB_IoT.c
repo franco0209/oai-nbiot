@@ -40,9 +40,6 @@ int output_handler(eNB_MAC_INST_NB_IoT *mac_inst, module_id_t module_id, int CC_
 	uint8_t MIB_size = 0;
 	uint8_t SIB1_size = 0, i = 0;
 
-	// to get MIB and SIB
-	rrc_eNB_carrier_data_NB_IoT_t *carrier = &eNB_rrc_inst_NB_IoT->carrier[0];
-	
 	Sched_Rsp_NB_IoT_t *SCHED_info = &mac_inst->Sched_INFO;
 	
 	nfapi_dl_config_request_pdu_t *dl_config_pdu;
@@ -92,9 +89,7 @@ int output_handler(eNB_MAC_INST_NB_IoT *mac_inst, module_id_t module_id, int CC_
 	if(subframe == 0) // MIB session
 	{
 		// get the MIB pdu from carrier (RRC structure)
-		uint8_t *MIB_pdu = get_NB_IoT_MIB(carrier,1,subframe,frame,hypersfn);
-		// get the size of MIB
-		MIB_size = get_NB_IoT_MIB_size();
+		uint8_t *MIB_pdu = get_NB_IoT_MIB(CC_id, frame, hypersfn, &MIB_size);
 		dl_config_pdu = SCHED_info->DL_req->dl_config_request_body.dl_config_pdu_list;
     	SCHED_info->DL_req->dl_config_request_body.number_pdu = 1;
 		dl_config_pdu->pdu_type                                               	 = NFAPI_DL_CONFIG_NBCH_PDU_TYPE;
@@ -110,9 +105,7 @@ int output_handler(eNB_MAC_INST_NB_IoT *mac_inst, module_id_t module_id, int CC_
 	else if(SIB1_flag==1) // SIB1 flag, calculated by scheduler
 	{
 		// get SIB1 PDU from carrier and updated by time
-		uint8_t *SIB1_pdu = get_NB_IoT_SIB1(0,0,carrier,208,93,1,3584,28,2,subframe,frame,hypersfn);
-		// get the size of SIB1
-		SIB1_size = get_NB_IoT_SIB1_size();
+		uint8_t *SIB1_pdu = get_NB_IoT_SIB1(module_id, CC_id, hypersfn, &SIB1_size);
 		dl_config_pdu = SCHED_info->DL_req->dl_config_request_body.dl_config_pdu_list;
 		SCHED_info->DL_req->dl_config_request_body.number_pdu = 1;
 		dl_config_pdu->pdu_type                                                   = NFAPI_DL_CONFIG_NDLSCH_PDU_TYPE;

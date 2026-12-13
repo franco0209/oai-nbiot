@@ -232,61 +232,30 @@ uint8_t* mac_rrc_msg3_ind_NB_IoT(uint8_t *payload_ptr, uint16_t rnti, uint32_t l
   return msg4_rrc_sdu;
 }
 
-uint8_t *get_NB_IoT_MIB(
-    rrc_eNB_carrier_data_NB_IoT_t *carrier,
-    uint16_t N_RB_DL,//may not needed--> for NB_IoT only 1 PRB is used
-    uint32_t subframe,
-    uint32_t frame,
-    uint32_t hyper_frame)
+uint8_t *get_NB_IoT_MIB(int cc, uint32_t frame, uint32_t hyper_frame, uint8_t *size)
 {
-
-   if(frame%64==0 && subframe ==0)
-      {//printf("dooooo MIB");
-
-     
-       do_MIB_NB_IoT(carrier,N_RB_DL,frame,hyper_frame);
-       /* for(int i = 0; i<5;i++)
-         printf("%02X ",eNB_rrc_inst_NB_IoT->carrier[0].MIB_NB_IoT[i]);
-        printf("\n");*/
-      }
-  // CC_ID=0
-  return eNB_rrc_inst_NB_IoT->carrier[0].MIB_NB_IoT;
+  rrc_eNB_carrier_data_NB_IoT_t *c = &eNB_rrc_inst_NB_IoT->carrier[cc];
+  if (frame % 64 == 0)
+    c->sizeof_MIB_NB_IoT = do_MIB_NB_IoT(c, eNB_rrc_inst_NB_IoT->configuration.N_RB_DL[cc],
+                                         frame, hyper_frame);
+  *size = c->sizeof_MIB_NB_IoT;
+  AssertFatal(*size && *size <= NBIOT_BCCH_BYTES, "Invalid MIB-NB size %u\n", *size);
+  return c->MIB_NB_IoT;
 }
 
-
-uint8_t get_NB_IoT_MIB_size(void)
+uint8_t *get_NB_IoT_SIB1(uint8_t mod, int cc, uint32_t hyper_frame, uint8_t *size)
 {
-  // CC_ID=0
-  return eNB_rrc_inst_NB_IoT->carrier[0].sizeof_MIB_NB_IoT;
-}
-
-uint8_t *get_NB_IoT_SIB1(uint8_t Mod_id, int CC_id,
-        rrc_eNB_carrier_data_NB_IoT_t *carrier,
-        uint16_t mcc, //208
-        uint16_t mnc, //92
-        uint16_t tac, //1
-        uint32_t cell_identity, //3584
-        uint16_t band,  // 7
-        uint16_t mnc_digit_length,
-        uint32_t subframe,
-        uint32_t frame,
-        uint32_t hyper_frame)
-{
-
-  
-  //if(frame%64==1 && subframe ==0)
-      //{     
-       do_SIB1_NB_IoT_x(Mod_id,CC_id,carrier,mcc,mnc,tac,cell_identity,band,mnc_digit_length,hyper_frame);
-      //}
-
-      
-
-  return eNB_rrc_inst_NB_IoT->carrier[0].SIB1_NB_IoT;
-}
-
-uint8_t get_NB_IoT_SIB1_size(void)
-{
-  return eNB_rrc_inst_NB_IoT->carrier[0].sizeof_SIB1_NB_IoT;
+  rrc_eNB_carrier_data_NB_IoT_t *c = &eNB_rrc_inst_NB_IoT->carrier[cc];
+  /* Only the high eight bits of H-SFN vary between SIB1 transmissions. */
+  uint8_t msb = (uint8_t)(hyper_frame >> 2);
+  if (msb != c->sib1_hyper_msb) {
+    c->sizeof_SIB1_NB_IoT = do_SIB1_NB_IoT(mod, cc, c, &eNB_rrc_inst_NB_IoT->configuration,
+                                            hyper_frame);
+    c->sib1_hyper_msb = msb;
+  }
+  *size = c->sizeof_SIB1_NB_IoT;
+  AssertFatal(*size && *size <= NBIOT_BCCH_BYTES, "Invalid SIB1-NB size %u\n", *size);
+  return c->SIB1_NB_IoT;
 }
 
 uint8_t *get_NB_IoT_SIB23(void)
@@ -309,84 +278,56 @@ void init_testing_NB_IoT(uint8_t Mod_id, int CC_id, rrc_eNB_carrier_data_NB_IoT_
 {
 
  //copy basic parameters
-  carrier[CC_id].physCellId      = configuration->Nid_cell[CC_id];
-  carrier[CC_id].p_rx_eNB   = 1;
-  carrier[CC_id].Ncp             = configuration->prefix_type[CC_id]; //DL Cyclic prefix
-  carrier[CC_id].Ncp_UL           = configuration->prefix_type_UL[CC_id];//UL cyclic prefix
-  carrier[CC_id].dl_CarrierFreq  = configuration->downlink_frequency[CC_id];
-  carrier[CC_id].ul_CarrierFreq  = configuration->downlink_frequency[CC_id]+ configuration->uplink_frequency_offset[CC_id];
+  carrier->physCellId      = configuration->Nid_cell[CC_id];
+  carrier->p_rx_eNB   = 1;
+  carrier->Ncp             = configuration->prefix_type[CC_id]; //DL Cyclic prefix
+  carrier->Ncp_UL           = configuration->prefix_type_UL[CC_id];//UL cyclic prefix
+  carrier->dl_CarrierFreq  = configuration->downlink_frequency[CC_id];
+  carrier->ul_CarrierFreq  = configuration->downlink_frequency[CC_id]+ configuration->uplink_frequency_offset[CC_id];
 
 
   //TODO: verify who allocate memory for sib1_NB_IoT, sib2_NB_IoT, sib3_NB and mib_nb in the carrier before being passed as parameter
 
-  carrier[CC_id].sizeof_SIB1_NB_IoT  = 0;
-  carrier[CC_id].sizeof_SIB23_NB_IoT = 0;
-  carrier[CC_id].sizeof_MIB_NB_IoT   = 0;
+  carrier->sizeof_SIB1_NB_IoT  = 0;
+  carrier->sizeof_SIB23_NB_IoT = 0;
+  carrier->sizeof_MIB_NB_IoT   = 0;
 
   //MIB
-  carrier[CC_id].MIB_NB_IoT = (uint8_t*) malloc16(32); //MIB is 34 bits=5bytes needed
+  carrier->MIB_NB_IoT = (uint8_t*) malloc16(NBIOT_BCCH_BYTES); //MIB is 34 bits=5bytes needed
 
 
-  if (carrier[CC_id].MIB_NB_IoT)
-  {
-    carrier[CC_id].sizeof_MIB_NB_IoT =
-            do_MIB_NB_IoT(carrier,
-                  configuration->N_RB_DL[CC_id],
-                  0, //frame
-                  0// hyper sfn
-                  );
-  }
-  else {
-      LOG_E(RRC, " init_SI: FATAL, no memory for MIB_NB_IoT allocated\n");
-      //exit here
-    }
-
-
-  if (carrier[CC_id].sizeof_MIB_NB_IoT == 255) {
-     // exit here
-    }
+  AssertFatal(carrier->MIB_NB_IoT != NULL, "MIB-NB allocation failed\n");
+  carrier->sizeof_MIB_NB_IoT = do_MIB_NB_IoT(carrier, configuration->N_RB_DL[CC_id], frame, hyper_frame);
+  AssertFatal(carrier->sizeof_MIB_NB_IoT <= NBIOT_BCCH_BYTES, "MIB-NB encoding failed\n");
 
  //SIB1_NB_IoT
-  carrier[CC_id].SIB1_NB_IoT = (uint8_t*) malloc16(32);//allocation of buffer memory for SIB1_NB_IOT
+  carrier->SIB1_NB_IoT = (uint8_t*) malloc16(NBIOT_BCCH_BYTES);//allocation of buffer memory for SIB1_NB_IOT
 
-  if (carrier[CC_id].SIB1_NB_IoT)
-    carrier[CC_id].sizeof_SIB1_NB_IoT = do_SIB1_NB_IoT( //follow the new implementation
-            Mod_id,
-          CC_id,
-          carrier,
-          configuration,
-          0 //FIXME is correct to pass frame = 0??
-            );
-
-  else {
-      LOG_E(RRC, " init_SI: FATAL, no memory for SIB1_NB_IoT allocated\n");
-    //exit here
-  }
-
-  if (carrier[CC_id].sizeof_SIB1_NB_IoT == 255) {
-    //exit here
-  }
+  AssertFatal(carrier->SIB1_NB_IoT != NULL, "SIB1-NB allocation failed\n");
+  carrier->sizeof_SIB1_NB_IoT = do_SIB1_NB_IoT(Mod_id, CC_id, carrier, configuration, hyper_frame);
+  AssertFatal(carrier->sizeof_SIB1_NB_IoT <= NBIOT_BCCH_BYTES, "SIB1-NB encoding failed\n");
+  carrier->sib1_hyper_msb = (uint8_t)(hyper_frame >> 2);
 
   //dump SIB1_NB_IoT
   
   LOG_I(RRC,"Dump SIB1 NB-IoT content\n");
   
   for(int i = 0; i<32;i++)
-	printf("%02X ",carrier[CC_id].SIB1_NB_IoT[i]);
+	printf("%02X ",carrier->SIB1_NB_IoT[i]);
   printf("\n");
 
   //SIB23_NB_IoT
-  carrier[CC_id].SIB23_NB_IoT = (uint8_t*) malloc16(64);
+  carrier->SIB23_NB_IoT = (uint8_t*) malloc16(64);
 
-  if (carrier[CC_id].SIB23_NB_IoT) {
-    carrier[CC_id].sizeof_SIB23_NB_IoT = do_SIB23_NB_IoT(
+  if (carrier->SIB23_NB_IoT) {
+    carrier->sizeof_SIB23_NB_IoT = do_SIB23_NB_IoT(
           Mod_id,
           CC_id,
           carrier,
           configuration
         );
 
-    if (carrier[CC_id].sizeof_SIB23_NB_IoT == 255) {
+    if (carrier->sizeof_SIB23_NB_IoT == 255) {
       //exit here
     }
 
@@ -400,8 +341,8 @@ void init_testing_NB_IoT(uint8_t Mod_id, int CC_id, rrc_eNB_carrier_data_NB_IoT_
                                   CC_id,
                                   0,
                                   carrier,
-                                  (SystemInformationBlockType1_NB_t*) carrier[CC_id].sib1_NB_IoT,
-                                  (RadioResourceConfigCommonSIB_NB_r13_t *) &carrier[CC_id].sib2_NB_IoT->radioResourceConfigCommon_r13,
+                                  (SystemInformationBlockType1_NB_t*) carrier->sib1_NB_IoT,
+                                  (RadioResourceConfigCommonSIB_NB_r13_t *) &carrier->sib2_NB_IoT->radioResourceConfigCommon_r13,
                                   (struct PhysicalConfigDedicated_NB_r13 *)NULL,
                                   (struct LogicalChannelConfig_NB_r13 *)NULL,
                                   0,
@@ -439,7 +380,10 @@ init_SI(
   if(eNB_rrc_inst_NB_IoT==NULL)
     eNB_rrc_inst_NB_IoT = (eNB_RRC_INST_NB_IoT*) malloc (sizeof(eNB_RRC_INST_NB_IoT));
 
-  init_testing_NB_IoT(ctxt_pP->module_id,CC_id,&eNB_rrc_inst_NB_IoT[ctxt_pP->module_id].carrier[CC_id],configuration,0,0);
+  AssertFatal(eNB_rrc_inst_NB_IoT && ctxt_pP->module_id == 0 && CC_id >= 0 && CC_id < MAX_NUM_CCs,
+              "Invalid NB-IoT instance or carrier\n");
+  eNB_rrc_inst_NB_IoT->configuration = *configuration;
+  init_testing_NB_IoT(ctxt_pP->module_id, CC_id, &eNB_rrc_inst_NB_IoT->carrier[CC_id], configuration, 0, 0);
 
 //////////////////////////////////////// END //////////////////////////////////////////////////////////////////////////////////
   /*Here will copy basic parameters and implement do_MIB, rrc_eNB_carrier_data_t will add some parameters in MIB*/

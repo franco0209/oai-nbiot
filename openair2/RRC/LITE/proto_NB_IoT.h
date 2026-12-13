@@ -41,27 +41,8 @@ uint8_t* generate_msg4_NB_IoT(rrc_eNB_carrier_data_NB_IoT_t *carrier);
 
 uint8_t* mac_rrc_msg3_ind_NB_IoT(uint8_t *payload_ptr, uint16_t rnti, uint32_t length);
 
-uint8_t *get_NB_IoT_MIB(
-    rrc_eNB_carrier_data_NB_IoT_t *carrier,
-    uint16_t N_RB_DL,//may not needed--> for NB_IoT only 1 PRB is used
-    uint32_t subframe,
-    uint32_t frame,
-    uint32_t hyper_frame);
-
-uint8_t get_NB_IoT_MIB_size(void);
-
-uint8_t *get_NB_IoT_SIB1(uint8_t Mod_id, int CC_id,
-        rrc_eNB_carrier_data_NB_IoT_t *carrier,
-        uint16_t mcc, //208
-        uint16_t mnc, //92
-        uint16_t tac, //1
-        uint32_t cell_identity, //3584
-        uint16_t band,  // 7
-        uint16_t mnc_digit_length,
-        uint32_t subframe,
-        uint32_t frame,
-        uint32_t hyper_frame);
-uint8_t get_NB_IoT_SIB1_size(void);
+uint8_t *get_NB_IoT_MIB(int cc, uint32_t frame, uint32_t hyper_frame, uint8_t *size);
+uint8_t *get_NB_IoT_SIB1(uint8_t mod, int cc, uint32_t hyper_frame, uint8_t *size);
 
 uint8_t *get_NB_IoT_SIB23(void);
 
