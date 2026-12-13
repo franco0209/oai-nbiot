@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): use the announced Rmax for the RAR DCI. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -49,6 +50,9 @@ int Scheddly_bigger_128[8] = {0,16,32,64,128,256,512,1024};
 int Irep_to_Nrep[16] = {1,2,4,8,16,32,64,128,192,256,384,512,768,1024,1536,2048};
 
 // The function : mapping from index to value for the 36.213 Table 16.4.1-1: K0 for DCI N1
+/* Narrowcast-NB: Rmax of the random access search space, as announced in SIB2 (set by the MAC). */
+int nbiot_ra_npdcch_rmax = 16;
+
 int Idelay_to_K0(uint8_t Sched_delay, int Rmax)
 {
   int k0=0;
@@ -262,10 +266,10 @@ int generate_eNB_dlsch_params_from_dci_NB_IoT(PHY_VARS_eNB      *eNB,
     ndlcch->active[ncce_index] = 1; //will be activated by the corresponding NDSLCH pdu
 
     // use this value to configure PHY both harq_processes and resource mapping.
-    ndlcch->scheduling_delay[ncce_index]         = Idelay_to_K0(Sched_delay,4);//Rmax set to 4 at the moment, need to check the configuation for setting it
+    ndlcch->scheduling_delay[ncce_index]         = Idelay_to_K0(Sched_delay,nbiot_ra_npdcch_rmax);//Rmax set to 4 at the moment, need to check the configuation for setting it
     ndlcch->resource_assignment[ncce_index]      = resource_to_subframe[ResAssign];  //from Isf of DCI to the number of subframe
     ndlcch->repetition_number[ncce_index]        = Irep_to_Nrep[RepNum];                             // repetition number for NPDSCH
-    ndlcch->dci_repetitions[ncce_index]          = DCIrep_to_real_rep(DCIRep,4); //Rmax set to 4 at the moment, need to check the configuation for setting it
+    ndlcch->dci_repetitions[ncce_index]          = DCIrep_to_real_rep(DCIRep,nbiot_ra_npdcch_rmax); //Rmax set to 4 at the moment, need to check the configuation for setting it
 
     ndlcch->modulation[ncce_index]               = 2; //QPSK
     //// ////////////////////////////////////////////////if(ndlcch->round == 0) //this should be set from initialization (init-lte)
@@ -299,7 +303,7 @@ int generate_eNB_dlsch_params_from_dci_NB_IoT(PHY_VARS_eNB      *eNB,
 
     ndlcch->TBS[ncce_index]      = TBStable_NB_IoT[mcs][ResAssign];
     //ndlcch->subframe[ncce_index] = subframe;
-    ndlcch->counter_repetition_number[ncce_index] = DCIrep_to_real_rep(DCIRep,4); //Rmax set to 4 at the moment, need to check the configuation for setting it
+    ndlcch->counter_repetition_number[ncce_index] = DCIrep_to_real_rep(DCIRep,nbiot_ra_npdcch_rmax); //Rmax set to 4 at the moment, need to check the configuation for setting it
 
 
     LOG_I(PHY,"DCI packing for N1RAR done \n");

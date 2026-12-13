@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): random access response timing and resources. */
 
 /*! \file eNB_scheduler_RA_NB_IoT.c
  * \brief functions used in Random access scheduling 
@@ -120,7 +121,7 @@ void schedule_rar_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, int abs_subframe){
 		fail=0;
 		rmax = mac_inst->rrc_config.mac_NPRACH_ConfigSIB[msg2_nodes->ce_level].mac_npdcch_NumRepetitions_RA_NB_IoT;//32;
 		num_candidate = 1;//rmax / r;
-		r = rmax/num_candidate;
+		r = rmax >= 8 ? rmax/8 : 1; /* DCIRep = 0: TS 36.213 16.6, Type2 CSS (Narrowcast-NB) */
 		num_dci_subframe = r;
 		dci_subframe = abs_subframe;//mac_inst->current_subframe;
 
@@ -164,10 +165,10 @@ void schedule_rar_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, int abs_subframe){
 		RAR_TBS = TBS*8;
 		
 		//num_msg2_subframe = 8;
-		msg2_i_delay = find_suit_i_delay(rmax, r, dci_candidate);
+		msg2_i_delay = 0; /* I_delay = 0: k0 = 0 (Narrowcast-NB) */
 		for(i=0; i<8; ++i, ++msg2_i_delay){
 		    msg2_i_delay = (msg2_i_delay==8)?0:msg2_i_delay;
-		    msg2_subframe = dci_end_subframe+4+get_scheduling_delay(msg2_i_delay, rmax);
+		    msg2_subframe = dci_end_subframe+5+get_scheduling_delay(msg2_i_delay, rmax);
 			msg2_node = (available_resource_DL_t *)check_resource_DL(mac_inst, msg2_subframe, num_msg2_subframe, &msg2_end_subframe, &msg2_first_subframe);
 			if((available_resource_DL_t *)0 != msg2_node){
 				break;
@@ -230,7 +231,7 @@ void schedule_rar_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, int abs_subframe){
 			dci_n1_rar->RepNum = msg2_nodes->ce_level;	//	36.213 table 16.4.1.3-2, 8 candidates
 			dci_n1_rar->ndi = 0;	//	ndi is useless in RAR	36.212 says the feild is reserved
 			dci_n1_rar->HARQackRes = 0;	//	no HARQ procedure in RAR	36.212 says the feild is reserved
-			dci_n1_rar->DCIRep = 2;	//	36.213 table 16.6-1 R=Rmax/8
+			dci_n1_rar->DCIRep = 0; /* matches r above (Narrowcast-NB) */	//	36.213 table 16.6-1 R=Rmax/8
 
 			//printf("I_sf = %d,I_mcs = %d, RepNum = %d\n",dci_n1_rar->ResAssign,I_mcs,msg2_nodes->ce_level);
 			//	for dci
