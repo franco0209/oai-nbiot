@@ -190,6 +190,7 @@ uint8_t do_MIB_NB_IoT(
 uint16_t MCC_NB_IoT = 0;
 uint16_t MNC_NB_IoT = 0;
 /*do_SIB1_NB*/
+static uint16_t BAND_NB_IoT = 0; /* (Narrowcast-NB) */
 uint8_t do_SIB1_NB_IoT(uint8_t Mod_id, int CC_id,
 				rrc_eNB_carrier_data_NB_IoT_t *carrier,
                 RrcConfigurationReq *configuration,
@@ -262,6 +263,7 @@ uint8_t do_SIB1_NB_IoT(uint8_t Mod_id, int CC_id,
   ASN_SEQUENCE_ADD(&PLMN_identity_info_NB_IoT.plmn_Identity_r13.mcc->list,&dummy_mcc[1]);
   ASN_SEQUENCE_ADD(&PLMN_identity_info_NB_IoT.plmn_Identity_r13.mcc->list,&dummy_mcc[2]);
 
+  BAND_NB_IoT = configuration->eutra_band[CC_id]; /* (Narrowcast-NB) */
   MCC_NB_IoT = configuration->mcc;
 
   PLMN_identity_info_NB_IoT.plmn_Identity_r13.mnc.list.size=0;
@@ -447,6 +449,7 @@ uint8_t do_SIB1_NB_IoT_x(uint8_t Mod_id, int CC_id,
   
   mcc = MCC_NB_IoT;
   mnc = MNC_NB_IoT;
+  band = BAND_NB_IoT; /* (Narrowcast-NB): la llamada pasa 28 fijo */
 
   asn_enc_rval_t enc_rval;
 
