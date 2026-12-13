@@ -1,3 +1,5 @@
+/* Modified for Narrowcast-NB (2026-12): in-band phase rotation of the NB-IoT
+ * downlink (TS 36.211 10.2.8). */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -30,6 +32,7 @@
  * \warning
  */
 
+#include <math.h>
 #include "PHY/defs.h"
 #include "PHY/defs_NB_IoT.h"
 #include "PHY/extern.h"
@@ -213,6 +216,49 @@ uint32_t is_SIB1_NB_IoT(const frame_t          frameP,
 * It generates all the downlink message : NPBCH, NSSS, NPSS, NRS, NPDCCH and NPDSCH
 *
 */
+/* Narrowcast-NB: TS 36.211 10.2.8, in-band with the same PCI as the LTE cell.
+ * Every NB-IoT resource element (there is no NPRS here) of OFDM symbol l' (0..27,
+ * counted from the last even subframe) is rotated by
+ *   theta = 2*pi*f_NB*Ts*sum_{i=0..l'} (N + Ncp,i)
+ * f_NB = distance from the LTE centre to the centre of the NB-IoT PRB, that is
+ * k_c subcarriers, so f_NB*Ts = k_c/N and the result does not depend on the
+ * sampling rate. Normal cyclic prefix only. */
+static void nbiot_inband_rotation(int **txdataF, LTE_DL_FRAME_PARMS *fp, int subframe, int rb)
+{
+  const int n     = fp->ofdm_symbol_size;
+  const int half  = (fp->N_RB_DL + 1) / 2;
+  const int odd   = fp->N_RB_DL % 2;
+  const int lower = rb < fp->N_RB_DL / 2;
+  /* same first subcarrier as the NPSS/NSSS/NPBCH generators */
+  const int start = lower ? n - 12 * (fp->N_RB_DL / 2) - 6 * odd + 12 * (rb % half)
+                          : 1 + 6 * odd + 12 * (rb % half);
+  const double k_c = (lower ? start - n : start) + 5.5;
+  const int first  = (subframe & 1) * 14;
+  long samples = 0;
+  int l, re, aa;
+
+  for (l = 0; l < first + 14; l++) {
+    samples += n + ((l % 7) == 0 ? fp->nb_prefix_samples0 : fp->nb_prefix_samples);
+
+    if (l < first)
+      continue;
+
+    const double theta = 2.0 * M_PI * fmod(k_c * (double)samples / n, 1.0);
+    const int32_t c = lround(32767.0 * cos(theta));
+    const int32_t s = lround(32767.0 * sin(theta));
+
+    for (aa = 0; aa < fp->nb_antennas_tx; aa++) {
+      int16_t *x = (int16_t *)&txdataF[aa][(subframe * 14 + l - first) * n + start];
+
+      for (re = 0; re < 12; re++) {
+        const int32_t i = x[2 * re], q = x[2 * re + 1];
+        x[2 * re]     = (int16_t)((i * c - q * s + 0x4000) >> 15);
+        x[2 * re + 1] = (int16_t)((i * s + q * c + 0x4000) >> 15);
+      }
+    }
+  }
+}
+
 void NB_IoT_TX_procedure(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t *proc) 
 {
   LTE_DL_FRAME_PARMS   *fp       =  &eNB->frame_parms;
@@ -367,6 +413,8 @@ void NB_IoT_TX_procedure(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t *proc)
                            subframe,
                            RB_IoT_ID,
                            With_NSSS);
+
+    nbiot_inband_rotation(txdataF,fp,subframe,RB_IoT_ID); /* Narrowcast-NB */
 
   if(proc->frame_rx==1023 && proc->subframe_rx==9)
   {
