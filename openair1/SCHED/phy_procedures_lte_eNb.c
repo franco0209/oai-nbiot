@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): report CE level 0. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -1513,7 +1514,7 @@ void prach_procedures_NB_IoT(PHY_VARS_eNB *eNB) {
       eNB->UL_INFO.nrach_ind.nrach_pdu_list[0].nrach_indication_rel13.rnti             = rnti[0];
       eNB->UL_INFO.nrach_ind.nrach_pdu_list[0].nrach_indication_rel13.initial_sc       = preamble_index[0];
       eNB->UL_INFO.nrach_ind.nrach_pdu_list[0].nrach_indication_rel13.timing_advance   = timing_advance_preamble[0];
-      eNB->UL_INFO.nrach_ind.nrach_pdu_list[0].nrach_indication_rel13.nrach_ce_level   = 2;
+      eNB->UL_INFO.nrach_ind.nrach_pdu_list[0].nrach_indication_rel13.nrach_ce_level   = 0; /* Narrowcast-NB: SIB2 has no RSRP thresholds, UEs use CE level 0 */
 
       eNB->UL_INFO.frame = frame;
       eNB->UL_INFO.subframe = subframe;

@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): valid MCS for CE level 0. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -1101,7 +1102,7 @@ uint32_t get_I_mcs(int CE_level)
 {
 	if(CE_level==0)
 	{
-		return 13;
+		return 4; /* Narrowcast-NB: 13 cannot be decoded in-band */
 	}
 	else if(CE_level==1)
 	{
