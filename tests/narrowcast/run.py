@@ -66,6 +66,6 @@ with tempfile.TemporaryDirectory() as tmp:
     for compiler, std, src in [("gcc","c99",path/"rrc.c"),("g++","c++11",Path(__file__).with_name("x300.cpp"))]:
         exe = path / (src.stem + ".exe")
         flags = ["-static"] if os.name == "nt" else []
-        subprocess.run([compiler, "-std="+std, "-Wall", "-Wextra", "-Werror", *flags, src, "-o", exe], check=True)
-        subprocess.run([exe], check=True)
+        subprocess.run([compiler, "-std="+std, "-Wall", "-Wextra", "-Werror", *flags, str(src), "-o", str(exe)], check=True)
+        subprocess.run([str(exe)], check=True)
         print(src.name, "PASS")

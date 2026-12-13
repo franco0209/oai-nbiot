@@ -1806,6 +1806,17 @@ target_link_libraries (lte-softmodem pthread m ${CONFIG_LIBRARIES} rt crypt ${CR
 target_link_libraries (lte-softmodem ${LIB_LMS_LIBRARIES})
 target_link_libraries (lte-softmodem ${T_LIB})
 
+# Modified for Narrowcast-NB (2026). Keep the standalone test out of normal eNB builds.
+if (ENABLE_ITTI AND RRC_ASN1_VERSION STREQUAL "Rel14")
+  add_executable(narrowcast_sib1 EXCLUDE_FROM_ALL
+    ${OPENAIR_DIR}/tests/narrowcast/sib1.c
+    ${OPENAIR2_DIR}/RRC/LITE/MESSAGES/asn1_msg_NB_IoT.c)
+  set_target_properties(narrowcast_sib1 PROPERTIES
+    COMPILE_FLAGS "-UNDEBUG -ffunction-sections -fdata-sections"
+    LINK_FLAGS "-Wl,--no-export-dynamic,--gc-sections")
+  target_link_libraries(narrowcast_sib1 RRC_LIB m)
+endif()
+
 # lte-softmodem-nos1 is both eNB and UE implementation
 ###################################################
 add_executable(lte-softmodem-nos1
