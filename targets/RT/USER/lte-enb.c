@@ -1076,6 +1076,7 @@ void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
       if (txs !=  siglen) {
 	LOG_E(PHY,"TX : Timeout (sent %d/%d)\n",txs, fp->samples_per_tti);
 	exit_fun( "problem transmitting samples" );
+        return;
       }	
     }
   }
@@ -1092,6 +1093,12 @@ void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
 				    rxp,
 				    fp->samples_per_tti,
 				    fp->nb_antennas_rx);
+  if (rxs != fp->samples_per_tti) {
+    VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_TRX_READ, 0);
+    LOG_E(PHY,"rx_rf: Asked for %d samples, got %d from USRP\n",fp->samples_per_tti,rxs);
+    exit_fun("problem receiving samples");
+    return;
+  }
   start_rf_prev2= start_rf_prev;
   start_rf_prev2_ts= start_rf_prev_ts; 
   start_rf_prev = start_rf_new;
@@ -1103,11 +1110,6 @@ void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
 
   proc->timestamp_rx = ts-eNB->ts_offset;
 
-  if (rxs != fp->samples_per_tti)
-    LOG_E(PHY,"rx_rf: Asked for %d samples, got %d from USRP\n",fp->samples_per_tti,rxs);
-
-  VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME( VCD_SIGNAL_DUMPER_FUNCTIONS_TRX_READ, 0 );
- 
   if (proc->first_rx == 1) {
     eNB->ts_offset = proc->timestamp_rx;
     proc->timestamp_rx=0;
@@ -1150,8 +1152,7 @@ void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
   
   VCD_SIGNAL_DUMPER_DUMP_VARIABLE_BY_NAME( VCD_SIGNAL_DUMPER_VARIABLES_TRX_TS, proc->timestamp_rx&0xffffffff );
   
-  if (rxs != fp->samples_per_tti)
-    exit_fun( "problem receiving samples" );
+
   
 
   
@@ -1563,6 +1564,7 @@ static void* eNB_thread_FH( void* param ) {
     if (eNB->rx_fh) eNB->rx_fh(eNB,&frame,&subframe);
     else AssertFatal(1==0, "No fronthaul interface : eNB->node_function %d",eNB->node_function);
 
+    if (oai_exit) break;
     T(T_ENB_MASTER_TICK, T_INT(0), T_INT(proc->frame_rx), T_INT(proc->subframe_rx));
 
     // At this point, all information for subframe has been received on FH interface
@@ -1770,6 +1772,7 @@ static void* eNB_thread_single( void* param ) {
     if (eNB->rx_fh) eNB->rx_fh(eNB,&frame,&subframe);
     else AssertFatal(1==0, "No fronthaul interface : eNB->node_function %d",eNB->node_function);
 
+    if (oai_exit) break;
     T(T_ENB_MASTER_TICK, T_INT(0), T_INT(proc->frame_rx), T_INT(proc->subframe_rx));
 
     proc_rxtx->subframe_rx = proc->subframe_rx;

@@ -381,7 +381,10 @@ void help (void) {
     fflush(stdout);
 }
 
+static int softmodem_failed;
+
 void exit_fun(const char* s) {
+    if (s) __atomic_store_n(&softmodem_failed, 1, __ATOMIC_RELAXED);
     int CC_id;
 
     if (s != NULL) {
@@ -2196,5 +2199,5 @@ int main( int argc, char **argv ) {
 
     logClean();
 
-    return 0;
+    return __atomic_load_n(&softmodem_failed, __ATOMIC_RELAXED) ? EXIT_FAILURE : EXIT_SUCCESS;
 }

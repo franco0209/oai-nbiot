@@ -24,6 +24,7 @@
  * \author: HongliangXU : hong-liang-xu@agilent.com
  */
 
+#include "x300_rx.hpp"
 #include <string.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -246,16 +247,18 @@ static int trx_usrp_read(openair0_device *device, openair0_timestamp *ptimestamp
             }
         }
     } else if (device->type == USRP_X300_DEV) {
-        if (cc>1) {
-            // receive multiple channels (e.g. RF A and RF B)
-            std::vector<void *> buff_ptrs;
-
-            for (int i=0; i<cc; i++) buff_ptrs.push_back(buff[i]);
-            samples_received = s->rx_stream->recv(buff_ptrs, nsamps, s->rx_md);
-        } else {
-            // receive a single channel (e.g. from connector RF A)
-            samples_received = s->rx_stream->recv(buff[0], nsamps, s->rx_md);
+        const auto block = oai::read_x300(*s->rx_stream, s->rx_md, buff, cc, nsamps, s->sample_rate);
+        s->rx_count += block.count;
+        if (block.error) {
+            LOG_E(PHY, "[recv] X300 %s: %d/%d samples, first=%lld, last=%lld, valid=%d, code=%d, %s\n",
+                  block.error, block.count, nsamps, (long long)block.first_tick,
+                  (long long)s->rx_md.time_spec.to_ticks(s->sample_rate),
+                  (int)s->rx_md.has_time_spec, (int)s->rx_md.error_code,
+                  s->rx_md.to_pp_string(true).c_str());
+            return block.count < nsamps ? block.count : -1;
         }
+        *ptimestamp = s->rx_timestamp = block.first_tick;
+        return block.count;
     }
     if (samples_received < nsamps)
         LOG_E(PHY,"[recv] received %d samples out of %d\n",samples_received,nsamps);
@@ -263,7 +266,7 @@ static int trx_usrp_read(openair0_device *device, openair0_timestamp *ptimestamp
     if ( s->rx_md.error_code != uhd::rx_metadata_t::ERROR_CODE_NONE)
         LOG_E(PHY, "%s\n", s->rx_md.to_pp_string(true).c_str());
 
-    s->rx_count += nsamps;
+    s->rx_count += samples_received;
     s->rx_timestamp = s->rx_md.time_spec.to_ticks(s->sample_rate);
     *ptimestamp = s->rx_timestamp;
     return samples_received;
