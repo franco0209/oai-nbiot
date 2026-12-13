@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): NPDSCH scheduling delay table. */
 
 /*! \file schedule_tool_NB_IoT.c
  * \brief scheduler helper function
@@ -1620,7 +1621,7 @@ uint32_t get_scheduling_delay(uint32_t I_delay, uint32_t R_max)
             if(I_delay<=4)
                 return 4*I_delay;
             else
-                return (uint32_t)(2<<I_delay);
+                return (uint32_t)(1<<I_delay); /* TS 36.213 Table 16.4.1-1: 32, 64, 128 (Narrowcast-NB) */
         }
         else
         {

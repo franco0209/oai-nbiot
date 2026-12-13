@@ -204,7 +204,7 @@ void schedule_rar_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, int abs_subframe){
 				break;
 			}
 		}
-		if(-1==msg2_i_delay){
+		if((available_resource_DL_t *)0 == msg2_node){ /* Narrowcast-NB: no room in any of the 8 delays */
 			fail|=0x2;
 		}
 		//	check msg3 resource, follow the prach repeat
