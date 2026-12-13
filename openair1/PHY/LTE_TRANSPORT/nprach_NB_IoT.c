@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026-12): preamble detector by correlation. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -30,6 +31,9 @@
  */
 
 //#include "PHY/sse_intrin.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include "PHY/defs_NB_IoT.h"
 #include "PHY/TOOLS/defs.h" // to take into account the dft functions
 #include "tables_nprach_NB_IoT.h"
@@ -405,89 +409,140 @@ void filtering_signal(int16_t *input_buffer, int16_t *filtered_buffer, uint32_t 
 
 }
 
-uint32_t process_nprach_NB_IoT(PHY_VARS_eNB *eNB, int frame, uint8_t subframe, uint16_t *rnti, uint16_t *preamble_index, uint16_t *timing_advance){ 
+/* Narrowcast-NB: preamble detector (TS 36.211 10.1.6, format 0, first repetition).
+ * The NB-IoT uplink carrier (anchor PRB) is brought to 240 kHz through a low-pass
+ * filter; for every candidate starting subcarrier the energy at the four hopping
+ * frequencies is compared with the median over the 48 subcarriers, so the decision
+ * does not depend on the receive level. Timing advance is not estimated. */
+#define NPRACH_DEC    32          /* 7.68 Msps -> 240 kHz */
+#define NPRACH_TAPS   257
+#define NPRACH_GROUP  336         /* CP 16 + 5 symbols of 64 samples */
+#define NPRACH_LEN    (4 * NPRACH_GROUP)
+#define NPRACH_SUM_TH   32.0      /* sum of 4 groups / median */
+#define NPRACH_GROUP_TH  4.0      /* every group / median */
+#define NPRACH_PEAK_TH   0.25     /* every group / strongest NPRACH subcarrier of that group */
 
+/* from SIB2, set by the MAC */
+int nbiot_nprach_period_ms = 320;
+int nbiot_nprach_start_ms  = 8;
+int nbiot_nprach_sc_offset = 0;
+int nbiot_nprach_num_sc    = 12;
+/* system frame number in which the detected preamble started (for RA-RNTI) */
+int nbiot_nprach_sfn       = -1;
 
-	//uint32_t estimated_TA_coarse=0;  
-	//uint32_t estimated_TA;
-	int16_t *Rx_sub_sampled_buffer_128; //       *Rx_sub_sampled_buffer_16; 
-	uint16_t sub_sampling_rate; //NB-IoT: to be defined somewhere
-	uint32_t FRAME_LENGTH_COMPLEX_SAMPLESx; // NB-IoT: length of input buffer, to be defined somewhere 
-	uint32_t FRAME_LENGTH_COMPLEX_SUB_SAMPLES; // Length of buffer after sub-sampling
-	uint32_t *length_ouput; // Length of buffer after sub-sampling 
-	// uint8_t coarse=1; // flag that indicate the level of TA estimation
-	int16_t *Rx_buffer;
-	//int16_t *filtered_buffer;
-	//int n;
- 	
-	//// 1. Coarse TA estimation using sub sampling rate = 128, i.e. fs = 240 kHz  
-
-	FRAME_LENGTH_COMPLEX_SAMPLESx = 10*eNB->frame_parms.samples_per_tti; 
-	Rx_buffer = (int16_t*)&eNB->common_vars.rxdata[0][0][0]; // get the whole frame
-
-        memcpy(&buffer_nprach[0],&Rx_buffer[0],307200);
-	
-	
-	//filtered_buffer = (int16_t *)calloc(2*FRAME_LENGTH_COMPLEX_SAMPLESx,sizeof(int16_t));  // calcule du taille exacte du tableau 76800
-        memset(filtered_buffer,0,307200);
-	filtering_signal(buffer_nprach,filtered_buffer,FRAME_LENGTH_COMPLEX_SAMPLESx); 
-
-	// Sub-sampling stage /============================================================/ 
-
-	sub_sampling_rate = FRAME_LENGTH_COMPLEX_SAMPLESx/2400; // gives the sub-sampling rate leading to f=240 kHz
-	length_ouput = &FRAME_LENGTH_COMPLEX_SUB_SAMPLES; 
-	Rx_sub_sampled_buffer_128 = sub_sampling_NB_IoT(filtered_buffer,FRAME_LENGTH_COMPLEX_SAMPLESx,length_ouput, sub_sampling_rate);  
-
-	// Detection and TA estimation stage  /============================================================/ 
-
-	if (NPRACH_detection_NB_IoT(Rx_sub_sampled_buffer_128,*length_ouput)){
-		
-		
-		/*  estimated_TA_coarse = TA_estimation_NB_IoT(eNB, 
-													   Rx_sub_sampled_buffer_128, 
-													   sub_sampling_rate, 
-													   FRAME_LENGTH_COMPLEX_SUB_SAMPLES, 
-													   estimated_TA_coarse, 
-													   coarse); 
-
-
-		// 2. Fine TA estimation using sub sampling rate = 16, i.e. fs = 1.92 MHz  
-	
-		// Sub-sampling stage /============================================================/
-		//// sub_sampling_rate = FRAME_LENGTH_COMPLEX_SAMPLESx/(2400*8); 
-		Rx_sub_sampled_buffer_16 = sub_sampling_NB_IoT(filtered_buffer,FRAME_LENGTH_COMPLEX_SAMPLESx,length_ouput, sub_sampling_rate); 
-
-
-		// Fine TA estimation stage  /============================================================/ 
-		// start1 = clock();
-		coarse = 0;
-		estimated_TA = TA_estimation_NB_IoT(eNB, 
-											Rx_sub_sampled_buffer_16, 
-											sub_sampling_rate, 
-											FRAME_LENGTH_COMPLEX_SUB_SAMPLES, 
-											estimated_TA_coarse, 
-											coarse); //
-		// Needs to be stored in a variable in PHY_VARS_eNB_NB_IoT structure
-
-		//for (n=0;n<FRAME_LENGTH_COMPLEX_SAMPLESx;n++){
-			//printf("   buf%i= %i",n,Rx_sub_sampled_buffer_128[2*n]);
-		//	fprintf(f," %i %i ",Rx_buffer[2*n],Rx_buffer[2*n+1]);
-			//fprintf(f,"%i \n",Rx_buffer[2*n+1]);
-		//}*/
-
-		printf("\ndetection !!!   at frame %i \n",frame);
-		//eNB->preamble_index_NB_IoT = subcarrier_estimation(Rx_sub_sampled_buffer_128);    // c'est un uint16_t
-		*preamble_index = subcarrier_estimation(Rx_sub_sampled_buffer_128);
-		*timing_advance = 0;
-		*rnti = 1 + frame/4;
-		printf("estimated subaccier = %i\n",*preamble_index);
-		return 1;//estimated_TA;
-	}else{
-
-		return 0;
-	}
-
-// }
- return 0;
+static int nprach_cmp(const void *a, const void *b)
+{
+  const double d = *(const double *)a - *(const double *)b;
+  return (d > 0) - (d < 0);
 }
 
+uint32_t process_nprach_NB_IoT(PHY_VARS_eNB *eNB, int frame, uint8_t subframe, uint16_t *rnti, uint16_t *preamble_index, uint16_t *timing_advance)
+{
+  static double taps[NPRACH_TAPS], mix_re[1024], mix_im[1024], rot_re[128], rot_im[128];
+  static int ready = 0;
+  const int tti   = eNB->frame_parms.samples_per_tti;
+  const int total = 10 * tti;
+  const int now   = frame * 10 + subframe;
+  const int start = (now + 10240 - 5) % 10240;      /* the preamble lasts 5.6 ms */
+  const int16_t *rx;
+  double y_re[NPRACH_LEN], y_im[NPRACH_LEN], p[4][48], sorted[4 * 48], median, best = 0;
+  int i, k, g, sc, n0, best_n0 = -1;
+
+  if (tti != 7680 || start % nbiot_nprach_period_ms != nbiot_nprach_start_ms % nbiot_nprach_period_ms)
+    return 0;
+
+  if (!ready) {
+    double sum = 0;
+
+    for (i = 0; i < NPRACH_TAPS; i++) {             /* windowed sinc, 110 kHz */
+      const double x = i - (NPRACH_TAPS - 1) / 2, w = 0.54 - 0.46 * cos(2 * M_PI * i / (NPRACH_TAPS - 1));
+      const double f = 2 * 110e3 / 7.68e6;
+      taps[i] = w * (x == 0 ? f : sin(M_PI * f * x) / (M_PI * x));
+      sum += taps[i];
+    }
+
+    for (i = 0; i < NPRACH_TAPS; i++) taps[i] /= sum;
+
+    for (i = 0; i < 1024; i++) { mix_re[i] = cos(2 * M_PI * i / 1024); mix_im[i] = -sin(2 * M_PI * i / 1024); }
+
+    for (i = 0; i < 128; i++) { rot_re[i] = cos(2 * M_PI * i / 128); rot_im[i] = -sin(2 * M_PI * i / 128); }
+
+    ready = 1;
+  }
+
+  rx = (const int16_t *)&eNB->common_vars.rxdata[0][0][0];   /* circular, one frame */
+
+  for (k = 0; k < NPRACH_LEN; k++) {
+    const long centre = (long)(start % 10) * tti + (long)k * NPRACH_DEC;
+    double re = 0, im = 0;
+
+    for (i = 0; i < NPRACH_TAPS; i++) {
+      const long n = (centre + i - (NPRACH_TAPS - 1) / 2 + total) % total;
+      const int m = (int)((n * 241) % 1024);        /* 1807.5 kHz = 241/1024 of 7.68 MHz */
+      const double a = rx[2 * n], b = rx[2 * n + 1];
+      re += taps[i] * (a * mix_re[m] - b * mix_im[m]);
+      im += taps[i] * (a * mix_im[m] + b * mix_re[m]);
+    }
+
+    y_re[k] = re;
+    y_im[k] = im;
+  }
+
+  for (g = 0; g < 4; g++) {
+    for (sc = 0; sc < 48; sc++) {
+      const int step = (2 * (sc - 24) + 1 + 128) % 128;   /* (sc - 24 + 1/2) * 3.75 kHz */
+      double re = 0, im = 0;
+
+      for (k = 16; k < NPRACH_GROUP; k++) {
+        const int ph = (step * (k - 16)) % 128;
+        const double a = y_re[g * NPRACH_GROUP + k], b = y_im[g * NPRACH_GROUP + k];
+        re += a * rot_re[ph] - b * rot_im[ph];
+        im += a * rot_im[ph] + b * rot_re[ph];
+      }
+
+      p[g][sc] = re * re + im * im;
+      sorted[g * 48 + sc] = p[g][sc];
+    }
+  }
+
+  qsort(sorted, 4 * 48, sizeof(double), nprach_cmp);
+  median = sorted[2 * 48] + 1e-9;
+
+  for (n0 = 0; n0 < nbiot_nprach_num_sc && n0 < 48; n0++) {
+    const int base = (n0 / 12) * 12, a0 = n0 % 12;
+    const int a1 = (a0 % 2 == 0) ? a0 + 1 : a0 - 1;
+    const int a2 = (a1 < 6) ? a1 + 6 : a1 - 6;
+    const int a3 = (a2 % 2 == 0) ? a2 + 1 : a2 - 1;
+    const int hop[4] = { a0, a1, a2, a3 };
+    double sum = 0, low = 1e300;
+    int peaks = 1;
+
+    for (g = 0; g < 4; g++) {
+      const double v = p[g][(nbiot_nprach_sc_offset + base + hop[g]) % 48];
+      sum += v;
+
+      if (v < low) low = v;
+
+      /* a tone or a data transmission elsewhere in the band leaks a little into
+       * every bin: a preamble is (nearly) the strongest one at each hop */
+      for (sc = 0; sc < nbiot_nprach_num_sc && sc < 48; sc++)
+        if (v < NPRACH_PEAK_TH * p[g][(nbiot_nprach_sc_offset + sc) % 48]) peaks = 0;
+    }
+
+    if (sum > best && low > NPRACH_GROUP_TH * median && peaks) {
+      best = sum;
+      best_n0 = n0;
+    }
+  }
+
+  if (best_n0 < 0 || best < NPRACH_SUM_TH * median)
+    return 0;
+
+  nbiot_nprach_sfn = start / 10;
+  *preamble_index  = best_n0;
+  *timing_advance  = 0;
+  *rnti            = 1 + nbiot_nprach_sfn / 4;
+  printf("\ndetection !!!   at frame %i \n", nbiot_nprach_sfn);
+  printf("estimated subaccier = %i (metric/median = %.0f)\n", best_n0, best / median);
+  return 1;
+}

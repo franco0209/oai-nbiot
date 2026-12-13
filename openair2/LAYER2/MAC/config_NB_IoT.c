@@ -401,6 +401,14 @@ void rrc_mac_config_req_NB_IoT(
         mac_config->mac_NPRACH_ConfigSIB[0].mac_numRepetitionsPerPreambleAttempt_NB_IoT = rachrepeat[nprach_parameter->numRepetitionsPerPreambleAttempt_r13];
         mac_config->mac_NPRACH_ConfigSIB[0].mac_npdcch_NumRepetitions_RA_NB_IoT         = rmax[nprach_parameter->npdcch_NumRepetitions_RA_r13];
         { extern int nbiot_ra_npdcch_rmax; nbiot_ra_npdcch_rmax = mac_config->mac_NPRACH_ConfigSIB[0].mac_npdcch_NumRepetitions_RA_NB_IoT; } /* Narrowcast-NB */
+        { /* Narrowcast-NB: PRACH occasions as announced in SIB2 */
+          static const int period[8] = {40,80,160,240,320,640,1280,2560}, begin[8] = {8,16,32,64,128,256,512,1024};
+          static const int offset[7] = {0,12,24,36,2,18,34}, nsc[4] = {12,24,36,48};
+          extern int nbiot_nprach_period_ms, nbiot_nprach_start_ms, nbiot_nprach_sc_offset, nbiot_nprach_num_sc;
+          nbiot_nprach_period_ms = period[nprach_parameter->nprach_Periodicity_r13];
+          nbiot_nprach_start_ms  = begin[nprach_parameter->nprach_StartTime_r13];
+          nbiot_nprach_sc_offset = offset[nprach_parameter->nprach_SubcarrierOffset_r13];
+          nbiot_nprach_num_sc    = nsc[nprach_parameter->nprach_NumSubcarriers_r13]; }
         mac_config->mac_NPRACH_ConfigSIB[0].mac_npdcch_StartSF_CSS_RA_NB_IoT            = gvalue[nprach_parameter->npdcch_StartSF_CSS_RA_r13];
         mac_config->mac_NPRACH_ConfigSIB[0].mac_npdcch_Offset_RA_NB_IoT                 = pdcchoffset[nprach_parameter->npdcch_Offset_RA_r13];
         mac_inst->npdcch_config_common[0].R_max                                         = rmax[nprach_parameter->npdcch_NumRepetitions_RA_r13];

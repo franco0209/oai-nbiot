@@ -77,6 +77,10 @@ void init_RA_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst, uint8_t preamble_index, ce_le
 	migrate_node->active = 1;
 	migrate_node->preamble_index = preamble_index;
 	migrate_node->ce_level = ce_level;
+	{ /* Narrowcast-NB: RA-RNTI counts from the frame where the preamble started */
+	  extern int nbiot_nprach_sfn;
+	  if(nbiot_nprach_sfn >= 0) sfn_id = nbiot_nprach_sfn;
+	}
 	migrate_node->ra_rnti = (sfn_id>>2) + 1;
 	migrate_node->ta = ta;
 	migrate_node->next = (RA_TEMPLATE_NB_IoT *)0;
