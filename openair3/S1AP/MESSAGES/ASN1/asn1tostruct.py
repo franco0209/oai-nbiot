@@ -1,3 +1,4 @@
+# Modified for Narrowcast-NB (2026): this file differs from OAI develop-nb-iot 677bbab. See git log.
 import re, os, sys, string
 import datetime
 import getopt
@@ -418,7 +419,8 @@ for key in iesDefs:
         f.write("            } break;\n")
     f.write("            default:\n")
     f.write("                %s_ERROR(\"Unknown protocol IE id (%%d) for message %s\\n\", (int)ie_p->id);\n" % (fileprefix.upper(), re.sub('-', '_', structName.lower())))
-    f.write("                return -1;\n")
+    # Narrowcast-NB: en el Initial Context Setup Request se omite el IE desconocido (Masked-IMEISV, criticidad ignore)
+    f.write("                break; /* IE desconocido con criticidad ignore: se omite (Narrowcast-NB) */\n" if re.sub('-', '_', structName.lower()).endswith("initialcontextsetuprequesties") else "                return -1;\n")
     f.write("        }\n")
     f.write("    }\n")
     f.write("    return decoded;\n")
@@ -464,7 +466,8 @@ for key in iesDefs:
         f.write("            } break;\n")
     f.write("            default:\n")
     f.write("                %s_ERROR(\"Unknown protocol IE id (%%d) for message %s\\n\", (int)ie_p->id);\n" % (fileprefix.upper(), re.sub('-', '_', structName.lower())))
-    f.write("                return -1;\n")
+    # Narrowcast-NB: en el Initial Context Setup Request se omite el IE desconocido (Masked-IMEISV, criticidad ignore)
+    f.write("                break; /* IE desconocido con criticidad ignore: se omite (Narrowcast-NB) */\n" if re.sub('-', '_', structName.lower()).endswith("initialcontextsetuprequesties") else "                return -1;\n")
     f.write("        }\n")
     f.write("    }\n")
     f.write("    return decoded;\n")
