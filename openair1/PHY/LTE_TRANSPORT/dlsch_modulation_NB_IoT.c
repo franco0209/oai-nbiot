@@ -1,3 +1,4 @@
+/* Modified for Narrowcast-NB (2026): this file differs from OAI develop-nb-iot 677bbab. See git log. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -163,10 +164,7 @@ int dlsch_modulation_NB_IoT(int32_t 				**txdataF,
 		if((l>=4 && l<=7) || (l>=11 && l<=13))
 		{
 			pilots = 1;
-			if(l==4 || l==6 || l==11 || l==13)
-			{
-				pilot_shift  = 1;
-			}
+			pilot_shift = (l==4 || l==6 || l==11 || l==13); /* Narrowcast-NB */
 		} else {
 			pilots = 0;
 		}
