@@ -33,6 +33,8 @@
  */
 
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include "PHY/defs.h"
 #include "PHY/defs_NB_IoT.h"
 #include "PHY/extern.h"
@@ -223,7 +225,7 @@ uint32_t is_SIB1_NB_IoT(const frame_t          frameP,
  * f_NB = distance from the LTE centre to the centre of the NB-IoT PRB, that is
  * k_c subcarriers, so f_NB*Ts = k_c/N and the result does not depend on the
  * sampling rate. Normal cyclic prefix only. */
-static void nbiot_inband_rotation(int **txdataF, LTE_DL_FRAME_PARMS *fp, int subframe, int rb)
+static void nbiot_inband_rotation(int **txdataF, LTE_DL_FRAME_PARMS *fp, int subframe, int rb, int tx_shift)
 {
   const int n     = fp->ofdm_symbol_size;
   const int half  = (fp->N_RB_DL + 1) / 2;
@@ -252,9 +254,60 @@ static void nbiot_inband_rotation(int **txdataF, LTE_DL_FRAME_PARMS *fp, int sub
 
       for (re = 0; re < 12; re++) {
         const int32_t i = x[2 * re], q = x[2 * re + 1];
-        x[2 * re]     = (int16_t)((i * c - q * s + 0x4000) >> 15);
-        x[2 * re + 1] = (int16_t)((i * s + q * c + 0x4000) >> 15);
+        int32_t ri = ((i * c - q * s + 0x4000) >> 15) << tx_shift;
+        int32_t rq = ((i * s + q * c + 0x4000) >> 15) << tx_shift;
+        if (ri > 32767) ri = 32767; else if (ri < -32768) ri = -32768;
+        if (rq > 32767) rq = 32767; else if (rq < -32768) rq = -32768;
+        x[2 * re]     = (int16_t)ri;
+        x[2 * re + 1] = (int16_t)rq;
       }
+    }
+  }
+}
+
+/* Narrowcast-NB (C-26): generate LTE CRS (port 0, TS 36.211 6.10.1.2) strictly
+ * inside the NB-IoT anchor PRB so inband-SamePCI matches the announced CRS. */
+static void generate_lte_crs_prb_NB_IoT(PHY_VARS_eNB *eNB,
+                                        int32_t **txdataF,
+                                        int16_t amp,
+                                        uint32_t subframe,
+                                        int rb,
+                                        int with_nsss)
+{
+  const LTE_DL_FRAME_PARMS *fp = &eNB->frame_parms;
+  const int n     = fp->ofdm_symbol_size;
+  const int half  = (fp->N_RB_DL + 1) / 2;
+  const int odd   = fp->N_RB_DL % 2;
+  const int lower = rb < fp->N_RB_DL / 2;
+  const int start = lower ? n - 12 * (fp->N_RB_DL / 2) - 6 * odd + 12 * (rb % half)
+                          : 1 + 6 * odd + 12 * (rb % half);
+  const int16_t a = (int16_t)(((int32_t)amp * ONE_OVER_SQRT2_Q15) >> 15);
+  int32_t qpsk[4];
+  ((int16_t *)&qpsk[0])[0] =  a; ((int16_t *)&qpsk[0])[1] =  a;
+  ((int16_t *)&qpsk[1])[0] = -a; ((int16_t *)&qpsk[1])[1] =  a;
+  ((int16_t *)&qpsk[2])[0] =  a; ((int16_t *)&qpsk[2])[1] = -a;
+  ((int16_t *)&qpsk[3])[0] = -a; ((int16_t *)&qpsk[3])[1] = -a;
+
+  const uint32_t slot0 = (subframe * 2) % 20;
+  const int is_sync_sf = (subframe == 5) || (with_nsss && subframe == 9);
+  /* Symbols in subframe: 0 (slot0 l=0), 4 (slot0 l=1), 7 (slot1 l=0), 11 (slot1 l=1).
+   * On NPSS/NSSS subframes keep symbols 3..13 untouched; only populate symbol 0. */
+  const struct { int sym; uint32_t ns; int lidx; int nu; } pts[4] = {
+    { 0, slot0,     0, 0 },
+    { 4, slot0,     1, 3 },
+    { 7, slot0 + 1, 0, 0 },
+    {11, slot0 + 1, 1, 3 }
+  };
+  const int count = is_sync_sf ? 1 : 4;
+  const int mprime_base = (110 - fp->N_RB_DL) + 2 * rb;
+
+  for (int i = 0; i < count; i++) {
+    const int k_rel = (pts[i].nu + fp->nushift) % 6;
+    const int off = (subframe * 14 + pts[i].sym) * n + start + k_rel;
+    for (int m = 0; m < 2; m++) {
+      const int mp = mprime_base + m;
+      const uint32_t idx = (eNB->lte_gold_table[pts[i].ns][pts[i].lidx][mp >> 4] >> (2 * (mp & 0xf))) & 3;
+      txdataF[0][off + 6 * m] = qpsk[idx];
     }
   }
 }
@@ -274,7 +327,32 @@ void NB_IoT_TX_procedure(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t *proc)
   //uint16_t                Ntti      =  10;                      //ntti = 10
   int                     RB_IoT_ID=22;                          // XXX should be initialized (RB reserved for NB-IoT, PRB index)
   int                     With_NSSS=0;                            // With_NSSS = 1; if the frame include a sub-Frame with NSSS signal
-  uint8_t                 release_v13_5_0 = 0;
+  static int nb_opt_init = 0;
+  static uint8_t nb_rel13_5 = 0;
+  static uint8_t nb_lte_crs = 0;
+  static uint8_t nb_opmode = 0; /* 0=inband, 2=guardband, 3=standalone */
+  static int nb_tx_shift = 0;   /* 0..5 digital scale before IFFT (+6 dB/step) */
+  if (!nb_opt_init) {
+    const char *e1 = getenv("OAI_NB_REL135");
+    const char *e2 = getenv("OAI_NB_CRS");
+    const char *e3 = getenv("OAI_NB_OPMODE");
+    const char *e4 = getenv("OAI_NB_TX_SHIFT");
+    nb_rel13_5 = (e1 && strcmp(e1, "1") == 0) ? 1 : 0;
+    nb_lte_crs = (e2 && strcmp(e2, "1") == 0) ? 1 : 0;
+    if (e3 && strcmp(e3, "guardband") == 0) nb_opmode = 2;
+    else if (e3 && strcmp(e3, "standalone") == 0) nb_opmode = 3;
+    else nb_opmode = 0;
+    if (nb_opmode >= 2) nb_lte_crs = 0;
+    if (e4) {
+      int sh = atoi(e4);
+      if (sh < 0) sh = 0;
+      if (sh > 5) sh = 5;
+      nb_tx_shift = sh;
+    }
+    nb_opt_init = 1;
+    LOG_I(PHY, "NB-IoT runtime options: rel13_5=%u lte_crs=%u opmode=%u tx_shift=%d\n", nb_rel13_5, nb_lte_crs, nb_opmode, nb_tx_shift);
+  }
+  uint8_t                 release_v13_5_0 = nb_rel13_5;
 
   uint32_t                hyper_frame=proc->HFN;
 
@@ -343,7 +421,7 @@ void NB_IoT_TX_procedure(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t *proc)
                                   frame,
                                   subframe,
                                   RB_IoT_ID,
-                                  0,
+                                  nb_opmode,
                                   release_v13_5_0);
     }
     /////////////////////////////////////////////////////////////////////////////////
@@ -414,7 +492,10 @@ void NB_IoT_TX_procedure(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t *proc)
                            RB_IoT_ID,
                            With_NSSS);
 
-    nbiot_inband_rotation(txdataF,fp,subframe,RB_IoT_ID); /* Narrowcast-NB */
+    if (nb_lte_crs)
+      generate_lte_crs_prb_NB_IoT(eNB, txdataF, AMP, subframe, RB_IoT_ID, With_NSSS);
+
+    nbiot_inband_rotation(txdataF,fp,subframe,RB_IoT_ID,nb_tx_shift); /* Narrowcast-NB */
 
   if(proc->frame_rx==1023 && proc->subframe_rx==9)
   {
@@ -513,8 +594,8 @@ void generate_eNB_dlsch_params_NB_IoT(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t * proc,n
         { //managing data
         LOG_I(PHY,"Handling the DCI for ue-spec data or MSG4!\n");
         // Temp: Add UE id when Msg4 trigger
-        eNB->ndlsch[0]= (NB_IoT_eNB_NDLSCH_t*) malloc(sizeof(NB_IoT_eNB_NDLSCH_t));
-        eNB->ndlsch[0]->harq_process = (NB_IoT_DL_eNB_HARQ_t*)malloc(sizeof(NB_IoT_DL_eNB_HARQ_t));
+        eNB->ndlsch[0]= (NB_IoT_eNB_NDLSCH_t*) calloc(1, sizeof(NB_IoT_eNB_NDLSCH_t));
+        eNB->ndlsch[0]->harq_process = (NB_IoT_DL_eNB_HARQ_t*)calloc(1, sizeof(NB_IoT_DL_eNB_HARQ_t));
         eNB->ndlsch[0]->rnti=dl_config_pdu->npdcch_pdu.npdcch_pdu_rel13.rnti; 
         //TODO target/SIMU/USER?init_lte/init_lte_eNB we should allocate the ndlsch structures
         UE_id = find_ue_NB_IoT(dl_config_pdu->npdcch_pdu.npdcch_pdu_rel13.rnti, eNB);
@@ -524,6 +605,8 @@ void generate_eNB_dlsch_params_NB_IoT(PHY_VARS_eNB *eNB,eNB_rxtx_proc_t * proc,n
             //mapping the fapi parameters to the oai parameters
 
             DCI_format = DCIFormatN1;
+            { extern int nbiot_dcin1_rmax, nbiot_ra_npdcch_rmax; /* Narrowcast-NB */
+              nbiot_dcin1_rmax = (dl_config_pdu->npdcch_pdu.npdcch_pdu_rel13.rnti_type == 0) ? nbiot_ra_npdcch_rmax : 4; }
 
               //DCI format N1 to DLSCH
               DCI_Content->DCIN1.type           = 1;

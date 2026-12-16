@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -1504,6 +1506,78 @@ void descrambling_NPUSCH_ack_NB_IoT(LTE_DL_FRAME_PARMS  *fp,
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////
+/* NB_TURBO_BEGIN  Narrowcast-NB: decodificador turbo max-log-MAP con el trellis COMPLETO (36.212 5.1.3.2).
+ * El de OAI parte el bloque en 8 ventanas; con los 112 bits de Msg3 quedan 14 pasos por ventana, casi sin paridad
+ * (tasa 0,58) y con estado inicial desconocido: pierde mensajes que si son legibles. Este se usa como segunda
+ * oportunidad cuando aquel falla, solo con bloques cortos. d = salida de sub_block_deinterleaving_turbo. */
+#define NB_TURBO_KMAX 128   /* Msg3 es K = 112; con bloques mayores no se midio el tiempo y esto corre en el hilo de radio */
+static void nb_turbo_siso(const float *x, const float *z, int K, float *ext_total)
+{
+  float a[NB_TURBO_KMAX + 4][8], b[8], c[8];
+  static const unsigned char sig[8][2] = {{0,4},{4,0},{5,1},{1,5},{2,6},{6,2},{7,3},{3,7}};   /* estado siguiente */
+  static const unsigned char par[8][2] = {{0,1},{0,1},{1,0},{1,0},{1,0},{1,0},{0,1},{0,1}};   /* bit de paridad  */
+  int k, s;
+  for (s = 0; s < 8; s++) a[0][s] = s ? -1e9f : 0;
+  for (k = 0; k < K; k++) {
+    float m = -1e30f;
+    for (s = 0; s < 8; s++) a[k + 1][s] = -1e30f;
+    for (s = 0; s < 8; s++) {
+      const float v0 = a[k][s] + (par[s][0] ? z[k] : 0), v1 = a[k][s] + x[k] + (par[s][1] ? z[k] : 0);
+      if (v0 > a[k + 1][sig[s][0]]) a[k + 1][sig[s][0]] = v0;
+      if (v1 > a[k + 1][sig[s][1]]) a[k + 1][sig[s][1]] = v1;
+    }
+    for (s = 0; s < 8; s++) if (a[k + 1][s] > m) m = a[k + 1][s];
+    for (s = 0; s < 8; s++) a[k + 1][s] -= m;
+  }
+  for (s = 0; s < 8; s++) b[s] = s ? -1e9f : 0;
+  for (k = K + 2; k >= 0; k--) {
+    float m = -1e30f, m0 = -1e30f, m1 = -1e30f;
+    for (s = 0; s < 8; s++) {
+      const float g0 = b[sig[s][0]] + (par[s][0] ? z[k] : 0), g1 = b[sig[s][1]] + x[k] + (par[s][1] ? z[k] : 0);
+      if (k >= K) c[s] = (((s >> 1) ^ s) & 1) ? g1 : g0;      /* cola: la entrada la fija el registro */
+      else {
+        c[s] = g0 > g1 ? g0 : g1;
+        if (a[k][s] + g0 > m0) m0 = a[k][s] + g0;
+        if (a[k][s] + g1 > m1) m1 = a[k][s] + g1;
+      }
+      if (c[s] > m) m = c[s];
+    }
+    if (k < K) ext_total[k] = m1 - m0;
+    for (s = 0; s < 8; s++) b[s] = c[s] - m;
+  }
+}
+static int nb_turbo_completo(const int16_t *d, uint8_t *out, int K, int f1, int f2, int F, int iter)
+{
+  float s[NB_TURBO_KMAX + 3], p1[NB_TURBO_KMAX + 3], p2[NB_TURBO_KMAX + 3], x[NB_TURBO_KMAX + 3], La[NB_TURBO_KMAX], o[NB_TURBO_KMAX], Le[NB_TURBO_KMAX], n = 0;
+  short pi[NB_TURBO_KMAX];
+  int i, k, it;
+  if (K > NB_TURBO_KMAX || K < 40) return 0;
+  for (i = 0; i < 3 * (K + 4); i++) n += d[i] < 0 ? -d[i] : d[i];
+  if (n <= 0) return 0;
+  n = 3.0f * (K + 4) / n;
+  for (k = 0; k < K; k++) { s[k] = d[3 * k] * n; p1[k] = d[3 * k + 1] * n; p2[k] = d[3 * k + 2] * n; La[k] = 0; pi[k] = (short)(((long long)f1 * k + (long long)f2 * k * k) % K); }
+  for (k = 0; k < F; k++) { s[k] = -100; p1[k] = -100; }      /* bits de relleno: ceros conocidos */
+  d += 3 * K;
+  for (i = 0; i < 3; i++) p1[K + i] = d[2 * i + 1] * n;
+  for (i = 0; i < 3; i++) p2[K + i] = d[6 + 2 * i + 1] * n;
+  for (it = 0; it < iter; it++) {
+    unsigned int crc;
+    for (k = 0; k < K; k++) x[k] = s[k] + La[k];
+    for (i = 0; i < 3; i++) x[K + i] = d[2 * i] * n;
+    nb_turbo_siso(x, p1, K, o);
+    for (k = 0; k < K; k++) Le[k] = 0.75f * (o[k] - x[k]);
+    for (k = 0; k < K; k++) x[k] = s[pi[k]] + Le[pi[k]];
+    for (i = 0; i < 3; i++) x[K + i] = d[6 + 2 * i] * n;
+    nb_turbo_siso(x, p2, K, o);
+    memset(out, 0, K >> 3);
+    for (k = 0; k < K; k++) { La[pi[k]] = 0.75f * (o[k] - x[k]); if (o[k] > 0) out[pi[k] >> 3] |= 0x80 >> (pi[k] & 7); }
+    crc = crc24a(&out[F >> 3], K - 24 - F) >> 8;
+    if (crc == (((unsigned int)out[(K >> 3) - 3] << 16) | ((unsigned int)out[(K >> 3) - 2] << 8) | out[(K >> 3) - 1])) return it + 1;
+  }
+  return 0;
+}
+/* NB_TURBO_END */
+
 void  turbo_decoding_NB_IoT(PHY_VARS_eNB           *eNB,
                                 NB_IoT_eNB_NULSCH_t    *ulsch_NB_IoT,
                                 eNB_rxtx_proc_t        *proc,
@@ -1627,6 +1701,18 @@ void  turbo_decoding_NB_IoT(PHY_VARS_eNB           *eNB,
                        &eNB->ulsch_tc_intl1_stats,
                        &eNB->ulsch_tc_intl2_stats); 
               ///////////////end decoding /////////////
+              /* Narrowcast-NB: OAI no pudo; reintento con el trellis completo (bloques cortos, p. ej. Msg3) */
+              if (ret == 1+ulsch_NB_IoT->max_turbo_iterations && ulsch_harq->C == 1 && Kr <= NB_TURBO_KMAX && getenv("OAI_NB_TURBO2"))
+              {
+                  const int nb_it = nb_turbo_completo(&ulsch_harq->d[r][96], ulsch_harq->c[r], Kr, f1f2mat_old[iind*2], f1f2mat_old[(iind*2)+1], ulsch_harq->F, 4);
+                  if (nb_it) { int nb_k, nb_nz = 0; for (nb_k = 0; nb_k < (int)Kr_bytes; nb_k++) nb_nz |= ulsch_harq->c[r][nb_k];
+                               if (nb_nz) { ret = nb_it; printf(" NPUSCH recuperado K %d\n", Kr); } }
+              }
+              { /* Narrowcast-NB: todo ceros = no habia senal util */
+                  int z = 0, nz = 0;
+                  for (z=0; z<Kr_bytes; z++) nz |= ulsch_harq->c[r][z];
+                  if (nz == 0) ret = 1+ulsch_NB_IoT->max_turbo_iterations;
+              }
               if (ret != (1+ulsch_NB_IoT->max_turbo_iterations)) 
               {   
                   if (r<ulsch_harq->Cminus)       
@@ -1742,7 +1828,7 @@ void decode_NPUSCH_msg_NB_IoT(PHY_VARS_eNB        *eNB,
           unsigned int    G,H,Hprime,Hpp,Cmux,Rmux_prime;
           int16_t         y[6*14*1200] __attribute__((aligned(32)));
           uint8_t         ytag[14*1200];
-          G     =  (7-pilots_slot) * Qm * N_UL_slots * Nsc_RU; //(1 * Q_m) * 6 * 16; // Vincent : see 36.212, Section 5.1.4.1.2  // 16 slot(total number of slots) * 6 symboles (7-pilots_slot) * Qm*1 
+          G     =  (7-pilots_slot) * Qm * N_UL_slots; /* N_UL_slots ya incluye las RU (Narrowcast-NB) */ //(1 * Q_m) * 6 * 16; // Vincent : see 36.212, Section 5.1.4.1.2  // 16 slot(total number of slots) * 6 symboles (7-pilots_slot) * Qm*1 
           // x1 is set in lte_gold_generic
           // x2 should not reinitialized each subframe
           // x2 should be reinitialized according to 36.211 Sections 10.1.3.1 and 10.1.3.6
@@ -1765,7 +1851,7 @@ void decode_NPUSCH_msg_NB_IoT(PHY_VARS_eNB        *eNB,
           H              = G ;
           Hprime         = H/Qm;
           Hpp            = Hprime;  // => Hprime = G/Qm
-          Cmux           =  (7-pilots_slot) * N_UL_slots * Nsc_RU; 
+          Cmux           =  (7-pilots_slot) * N_UL_slots; 
           Rmux_prime     = Hpp/Cmux;
           // Clear "tag" interleaving matrix to allow for CQI/DATA identification
           memset(ytag,0,Cmux*Rmux_prime);
@@ -1819,13 +1905,13 @@ void decode_NPUSCH_msg_NB_IoT(PHY_VARS_eNB        *eNB,
 
             ///////////////////////////////// Decision ACK/NACK /////////////////////////////////////
             //printf("\n\n\n");
-            if (counter_ack>8)   //hard decision
+            if (counter_ack>(getenv("OAI_NB_FIX16") ? 11 : 8))   //hard decision (Narrowcast-NB)
             {      
                   //fill_crc_indication_NB_IoT(eNB,0,rx_frame,rx_subframe,1);                               // indicate ACK to MAC
                   fill_rx_indication_NB_IoT(eNB,proc,npusch_format,1);
                   LOG_D(PHY,"  decoded ACK of DL Data (include MSG4)  \n");
 
-            } else if (counter_ack<8) {     //hard decision
+            } else if (counter_ack<8 || getenv("OAI_NB_FIX16")) {     //hard decision
 
                   //fill_crc_indication_NB_IoT(eNB,0,rx_frame,rx_subframe,0);                              // indicate NAK to MAC
                   fill_rx_indication_NB_IoT(eNB,proc,npusch_format,0);
@@ -1880,6 +1966,53 @@ void decode_NPUSCH_msg_NB_IoT(PHY_VARS_eNB        *eNB,
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 
+/* NB_UL_REDEMOD_BEGIN  Narrowcast-NB: sin ul-CarrierFreq en SIB2 el UE transmite en DL - 45 MHz, es decir
+ * centrado a 1807.5 kHz de nuestra portadora UL y no a 1800 kHz (PRB 22). Se demodulan los 12 tonos con ese
+ * centro: portadora continua + referencia de fase tras cada CP (36.211 10.1.5). 25 PRB, 7.68 Msps, CP normal. */
+#include <stdint.h>
+#include <math.h>
+static void nb_ul_redemod(const int16_t *rx, int16_t *rxF, int frame, int subframe, int bs)
+{
+  static float c[1024], s[1024];
+  static int ready = 0;
+  const float g = getenv("OAI_NB_FIX16") ? 1/90.509668f : 1/22.627417f; /* Narrowcast-NB: margen contra saturacion */
+  int sy, tn, m, i;
+  static double cfo = 0; static int cfo_ok = 0;
+  long start = (long)subframe * 7680;
+  if (!cfo_ok) { const char *e = getenv("OAI_NB_UL_CFO"); cfo = e ? atof(e) : 0; cfo_ok = 1; }
+  if (!ready) {
+    for (i = 0; i < 1024; i++) { c[i] = cosf(2 * (float)M_PI * i / 1024); s[i] = sinf(2 * (float)M_PI * i / 1024); }
+    ready = 1;
+  }
+  for (sy = 0; sy < 14; sy++) {
+    float re[512], im[512];
+    start += (sy % 7) ? 36 : 40;
+    for (m = 0; m < 512; m++) {
+      const int p = (int)(((start + m) * 241) & 1023);          /* 1807.5 kHz = 241/1024 de 7.68 MHz */
+      const float a = rx[2 * (start + m)], b = rx[2 * (start + m) + 1];
+      re[m] = a * c[p] + b * s[p];
+      im[m] = b * c[p] - a * s[p];
+    }
+    const double an = -2 * M_PI * cfo * ((double)frame * 76800 + start + 256) / 7.68e6;
+    const float cr = (float)cos(an), ci = (float)sin(an);
+    for (tn = 0; tn < 12; tn++) {
+      const int step = (2 * (tn - 6) + 1) & 1023;               /* (k + 1/2) * 15 kHz */
+      float x = 0, y = 0;
+      for (m = 0; m < 512; m++) {
+        const int p = (step * m) & 1023;
+        x += re[m] * c[p] + im[m] * s[p];
+        y += im[m] * c[p] - re[m] * s[p];
+      }
+      { const float xr = x * cr - y * ci; y = x * ci + y * cr; x = xr; }
+      x *= g; y *= g;
+      rxF[2 * (bs + sy * 512 + tn)]     = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
+      rxF[2 * (bs + sy * 512 + tn) + 1] = (int16_t)(y > 32767 ? 32767 : y < -32767 ? -32767 : y);
+    }
+    start += 512;
+  }
+}
+/* NB_UL_REDEMOD_END */
+
 uint8_t rx_ulsch_Gen_NB_IoT(PHY_VARS_eNB            *eNB,
                             eNB_rxtx_proc_t         *proc,
                             uint8_t                 eNB_id,                    // this is the effective sector id
@@ -1896,8 +2029,49 @@ uint8_t rx_ulsch_Gen_NB_IoT(PHY_VARS_eNB            *eNB,
       // NB_IoT_eNB_NULSCH_t    **ulsch_NB_IoT   =  &eNB->ulsch_NB_IoT[0];//[0][0]; 
       NB_IoT_eNB_NULSCH_t     *ulsch_NB_IoT     = eNB->ulsch_NB_IoT[0];
       NB_IoT_UL_eNB_HARQ_t    *ulsch_harq       = ulsch_NB_IoT->harq_process;
+      if (ulsch_NB_IoT->Msg3_active == 1 && fp->N_RB_UL == 25 && fp->ofdm_symbol_size == 512 && getenv("OAI_NB_UL_1807"))
+        nb_ul_redemod((const int16_t *)eNB->common_vars.rxdata[0][0], (int16_t *)eNB->common_vars.rxdataF[0][0],
+                      rx_frame, rx_subframe, 6*(2*UL_RB_ID_NB_IoT - fp->N_RB_UL));
+      if (getenv("OAI_NB_UL_DUMP")) { /* Narrowcast-NB: IQ UL cruda: 4 subframes antes, ventana Msg3 y 12 despues */
+        static FILE *fd = NULL; static int prev = 0, post = 0, total = 0; int k, first = 0;
+        const int act = (ulsch_NB_IoT->Msg3_active == 1);
+        static int maxr = 0; if (!maxr) { const char *m = getenv("OAI_NB_UL_DUMP_MAX"); maxr = m ? atoi(m) : 4000; }
+        if (!fd) fd = fopen(getenv("OAI_NB_UL_DUMP"), "wb");
+        if (act && !prev && post == 0) first = -4;
+        if (act) post = 12;
+        if (fd && (act || post > 0) && total < maxr) {
+          for (k = first; k <= 0; k++) {
+            const int a = rx_frame*10 + rx_subframe + k;
+            int32_t h[4] = {0x4e42554c, (a + 10240) % 10240, act && k == 0, (int32_t)ulsch_NB_IoT->rnti};
+            fwrite(h, sizeof(h), 1, fd);
+            fwrite(&eNB->common_vars.rxdata[0][0][((rx_subframe + k + 10) % 10) * fp->samples_per_tti], 4, fp->samples_per_tti, fd);
+            total++;
+          }
+          if (!act) { post--; if (post == 0) fflush(fd); }
+        }
+        prev = act;
+      }
+      { /* Narrowcast-NB: sonda de energia UL (RB NB-IoT, 12 bins x 14 simbolos) en cada subframe */
+        static double base=0; static int nb=0; long long en[12]; long long tot=0; int tn, sy;
+        int bs=6*(2*UL_RB_ID_NB_IoT - fp->N_RB_UL);
+        for (tn=0; tn<12; tn++) en[tn]=0;
+        for (sy=0; sy<14; sy++) for (tn=0; tn<12; tn++) {
+          int16_t *v=(int16_t*)&eNB->common_vars.rxdataF[0][0][bs+sy*fp->ofdm_symbol_size+tn];
+          en[tn]+=((long long)v[0]*v[0]+(long long)v[1]*v[1])>>4;
+        }
+        for (tn=0; tn<12; tn++) tot+=en[tn];
+        if (nb<200) { base+=(double)tot; nb++; if (nb==200) base/=200.0; }
+        else if ((ulsch_NB_IoT->Msg3_active==1) || ((double)tot>3.0*base)) {
+          LOG_I(PHY,"NPUSCH-P fr %d sf %d msg3 %d tot %lld ratio %.1f tonos: %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\n",
+                rx_frame, rx_subframe, (int)ulsch_NB_IoT->Msg3_active, tot, (double)tot/base,
+                en[0],en[1],en[2],en[3],en[4],en[5],en[6],en[7],en[8],en[9],en[10],en[11]);
+        }
+      }
 
-if(  (7 < ((rx_frame*10 + rx_subframe)%160)) && ( ((rx_frame*10 + rx_subframe)%160) < (8+6)) )
+extern int nbiot_nprach_period_ms, nbiot_nprach_start_ms; /* Narrowcast-NB */
+const int nb_fix16 = (getenv("OAI_NB_FIX16") != NULL), nb_ph = (rx_frame*10 + rx_subframe) % (nb_fix16 ? nbiot_nprach_period_ms : 160);
+const int nb_s0 = nb_fix16 ? nbiot_nprach_start_ms : 8;
+if( (nb_ph >= nb_s0) && (nb_ph < nb_s0 + (nb_fix16 ? 12 : 6)) )
 { 
      return 0;
 

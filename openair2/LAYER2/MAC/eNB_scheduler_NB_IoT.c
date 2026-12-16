@@ -1,3 +1,4 @@
+#include <stdlib.h> /* getenv: patch16 */
 
 /*! \file eNB_scheduler_NB_IoT.c
  * \brief top level of the scheduler, it scheduled in pdcch period based.
@@ -304,6 +305,8 @@ void schedule_uss_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, u
 	    			//generate DCI-N0 content
                     fill_DCI_N0(DCI_N0, UE_template_temp, UE_sched_ctrl_info);
 	    			generate_scheduling_result_UL(UE_sched_ctrl_info->NPDCCH_sf_start, UE_sched_ctrl_info->NPDCCH_sf_end,UE_sched_ctrl_info->NPUSCH_sf_start+3, UE_sched_ctrl_info->NPUSCH_sf_end+3,DCI_N0, UE_template_temp->rnti, str22, str23, 0);
+	    			{ extern int nbiot_ul_wait, nbiot_ul_end; /* Narrowcast-NB */
+	    			  nbiot_ul_wait = 1; nbiot_ul_end = UE_sched_ctrl_info->NPUSCH_sf_end+3; }
 
 	      			//sotre UE_template
 	      			UE_template_temp->R_dci=UE_sched_ctrl_info->R_dci;

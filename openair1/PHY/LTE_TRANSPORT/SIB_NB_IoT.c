@@ -37,6 +37,20 @@
 //#include "PHY/impl_defs_lte_NB_IoT.h"
 //#include "PHY/impl_defs_top_NB_IoT.h"
 #include "PHY/impl_defs_lte.h"
+#include <stdlib.h>
+#include <string.h>
+
+static int nb_non_inband_mode(void)
+{
+  static int init = 0;
+  static int non_inband = 0;
+  if (!init) {
+    const char *e = getenv("OAI_NB_OPMODE");
+    non_inband = (e && (strcmp(e, "guardband") == 0 || strcmp(e, "standalone") == 0)) ? 1 : 0;
+    init = 1;
+  }
+  return non_inband;
+}
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -98,7 +112,9 @@ int generate_SIB1(NB_IoT_eNB_NDLSCH_t 		*sib1_struct,
     if((subframe == 4)  && (frame%2 == var) && (born_inf<= frame % rep_val) && (frame % rep_val < born_sup ))
     {
         LOG_D(PHY,"[%3d][%2d] Generating SIB1\n",frame,subframe);
-    	  int G = get_G_SIB1_NB_IoT(frame_parms,operation_mode);
+    	  int G = (operation_mode >= 2)
+                  ? ((frame_parms->nb_antennas_tx_NB_IoT > 1) ? 304 : 320)
+                  : get_G_SIB1_NB_IoT(frame_parms,operation_mode);
 
         if( frame % rep_val == var )
         {
@@ -157,12 +173,13 @@ int generate_SIB23(NB_IoT_eNB_NDLSCH_t 	  *SIB23,
 
     	uint8_t *SIB23_pdu  = SIB23->harq_process->pdu;
 	 	  uint32_t rep =  SIB23->resource_assignment;
-	 	  uint8_t eutra_control_region = 3;
+	 	  const int non_ib = nb_non_inband_mode();
+	 	  uint8_t eutra_control_region = non_ib ? 0 : 3;
 
 	    uint32_t counter_rep    =  SIB23->counter_repetition_number;
 	    uint32_t pointer_to_sf  =  SIB23->pointer_to_subframe;             /// to identify wich encoded subframe to transmit 
 
-    	int G = get_G_NB_IoT(frame_parms);
+    	int G = non_ib ? ((frame_parms->nb_antennas_tx_NB_IoT > 1) ? 304 : 320) : get_G_NB_IoT(frame_parms);
     	uint8_t Nsf = SIB23->resource_assignment;   //value 2 or 8
 
         if(counter_rep == rep)
@@ -231,19 +248,22 @@ int generate_NDLSCH_NB_IoT(PHY_VARS_eNB           *eNB,
       
       if(RAR->active_msg2 == 1 && RAR_pdu!=NULL)
       {
-          uint8_t one_byte = RAR_pdu[2]>>3;
+          int h = 0;
+          while (h < 12 && (RAR_pdu[h] & 0x80)) h++;   /* subcabeceras con E=1 */
+          uint8_t one_byte = RAR_pdu[h + 2]>>3;
           uint8_t subcarrier_spacing = one_byte & 0x01;
           eNB->ulsch_NB_IoT[0]->harq_process->subcarrier_spacing = subcarrier_spacing;
       }
       // make different between RAR data and NPDSCH data   // add a flag in NPDSCH to switch between RA and normal data transmission
 	 	  uint32_t rep =  RAR->repetition_number;
-	 	  uint8_t  eutra_control_region = 3;
+	 	  const int non_ib = nb_non_inband_mode();
+	 	  uint8_t  eutra_control_region = non_ib ? 0 : 3;
 
 	    uint32_t counter_rep    =  RAR->counter_repetition_number;
 	    uint32_t counter_sf_rep =  RAR->counter_current_sf_repetition;   /// for identifiying when to trigger new scrambling
 	    uint32_t pointer_to_sf  =  RAR->pointer_to_subframe;             /// to identify wich encoded subframe to transmit 
 
-    	int     G   = get_G_NB_IoT(frame_parms);
+    	int     G   = non_ib ? ((frame_parms->nb_antennas_tx_NB_IoT > 1) ? 304 : 320) : get_G_NB_IoT(frame_parms);
     	uint8_t Nsf = RAR->number_of_subframes_for_resource_assignment;
 
         //LOG_I(PHY,"[Frame: %d][Subframe: %d]sent RAR, rep : %d, counter_rep:%d, Num_res:%d\n",frame,subframe,rep,counter_rep,Nsf);
@@ -370,14 +390,15 @@ int generate_NPDCCH_NB_IoT(NB_IoT_eNB_NPDCCH_t 	  *DCI,
                 //LOG_I(PHY,"[Frame: %d][Subframe: %d]sent DCI\n",frame,subframe);
 		    	uint8_t  *DCI_pdu  = DCI->pdu[i];
 			 	uint32_t rep =  DCI->dci_repetitions[i];         /// repetition number
-			 	uint8_t  eutra_control_region = 3;
+			 	const int non_ib = nb_non_inband_mode();
+			 	uint8_t  eutra_control_region = non_ib ? 0 : 3;
 			 	uint8_t num_bits_of_DCI =DCI->A[i];  //DCI->dci_bits_length;    /// value to be passed through nfapi when filling the PHY structures
 			    uint32_t counter_rep    =  DCI->counter_repetition_number[i];          ////// Buffer for repetitions 
 
-		    	int G = get_G_NB_IoT(frame_parms);
+		    	int G = non_ib ? ((frame_parms->nb_antennas_tx_NB_IoT > 1) ? 304 : 320) : get_G_NB_IoT(frame_parms);
 		    	////////////  uint8_t Nsf = DCI->number_of_subframes_for_resource_assignment;
 
-		        if( counter_rep == rep)
+		        if( counter_rep == rep || getenv("OAI_NB_NPDCCH_PERSF") ) /* Narrowcast-NB: con PERSF cada subframe se recodifica y aleatoriza con su propio indice (36.211 NPDCCH) */
 		        {
 
 		            dci_encoding_NB_IoT(DCI_pdu,		     // Array of two DCI pdus, even if one DCI is to transmit , the number of DCI is indicated in dci_number
@@ -395,7 +416,7 @@ int generate_NPDCCH_NB_IoT(NB_IoT_eNB_NPDCCH_t 	  *DCI,
 											  agr_level);
 		        }
 
-				if( ((counter_rep %4)== 0) && (counter_rep != rep) )
+				if( !getenv("OAI_NB_NPDCCH_PERSF") && ((counter_rep %4)== 0) && (counter_rep != rep) )
 				{
 					npdcch_scrambling_NB_IoT(frame_parms,
 											  DCI,			// Input data

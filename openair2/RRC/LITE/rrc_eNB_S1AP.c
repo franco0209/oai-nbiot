@@ -937,6 +937,24 @@ int rrc_eNB_process_S1AP_INITIAL_CONTEXT_SETUP_REQ(MessageDef *msg_p, const char
       ue_context_p->ue_context.setup_e_rabs=ue_context_p->ue_context.nb_of_e_rabs;
     }
 
+    if (getenv("OAI_NB_CP_CIOT")) { /* Narrowcast-NB */
+      extern mui_t rrc_eNB_mui;
+      int i;
+      for (i = 0; i < ue_context_p->ue_context.nb_of_e_rabs; i++) {
+        e_rab_t *p = &ue_context_p->ue_context.e_rab[i].param;
+        if (p->nas_pdu.buffer != NULL && p->nas_pdu.length > 0) {
+          uint8_t *buf = NULL;
+          uint32_t n = do_DLInformationTransfer_NB_IoT (instance, &buf, rrc_eNB_get_next_transaction_identifier (instance),
+                                                         p->nas_pdu.length, p->nas_pdu.buffer);
+          LOG_N(RRC, "CP-CIoT: NAS del Initial Context Setup (%d bytes) por SRB1bis\n", (int)p->nas_pdu.length);
+          rrc_data_req (&ctxt, 3, rrc_eNB_mui++, SDU_CONFIRM_NO, n, buf, PDCP_TRANSMISSION_MODE_TRANSPARENT);
+        }
+        ue_context_p->ue_context.e_rab[i].status = E_RAB_STATUS_DONE;
+      }
+      rrc_eNB_send_S1AP_INITIAL_CONTEXT_SETUP_RESP (&ctxt, ue_context_p);
+      return (0);
+    }
+
     /* TODO parameters yet to process ... */
     {
       //      S1AP_INITIAL_CONTEXT_SETUP_REQ(msg_p).ue_ambr;

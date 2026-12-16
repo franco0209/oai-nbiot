@@ -187,7 +187,9 @@ void config_sib2_fapi_NB_IoT(
     cfg->nb_iot_config.nprach_config_1_enabled.value = 0;
     cfg->nb_iot_config.nprach_config_2_enabled.value = 0;
 
-    if(radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0]!=NULL&&radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1]!=NULL&&radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2]!=NULL)
+    const int nprach_count = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.count;
+
+    if (nprach_count >= 1 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0] != NULL)
     {
       nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0];
       cfg->nb_iot_config.nprach_config_0_enabled.value = 1;
@@ -198,7 +200,14 @@ void config_sib2_fapi_NB_IoT(
       cfg->nb_iot_config.nprach_config_0_number_of_subcarriers.value = nprach_parameter->nprach_NumSubcarriers_r13;
       cfg->nb_iot_config.nprach_config_0_number_of_repetitions_per_attempt.value = nprach_parameter->numRepetitionsPerPreambleAttempt_r13;
       //rsrp_ThresholdsPrachInfoList_r13 -> optional
+    }
+    else
+    {
+      LOG_E(MAC,"NPRACH Configuration isn't set properly\n");
+    }
 
+    if (nprach_count >= 2 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1] != NULL)
+    {
       nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1];
       cfg->nb_iot_config.nprach_config_1_enabled.value = 1;
       cfg->nb_iot_config.nprach_config_1_cp_length.value = radioResourceConfigCommon->nprach_Config_r13.nprach_CP_Length_r13;
@@ -208,7 +217,10 @@ void config_sib2_fapi_NB_IoT(
       cfg->nb_iot_config.nprach_config_1_number_of_subcarriers.value = nprach_parameter->nprach_NumSubcarriers_r13;
       cfg->nb_iot_config.nprach_config_1_number_of_repetitions_per_attempt.value = nprach_parameter->numRepetitionsPerPreambleAttempt_r13;
       //rsrp_ThresholdsPrachInfoList_r13 -> optional
+    }
 
+    if (nprach_count >= 3 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2] != NULL)
+    {
       nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2];
       cfg->nb_iot_config.nprach_config_2_enabled.value = 1;
       cfg->nb_iot_config.nprach_config_2_cp_length.value = radioResourceConfigCommon->nprach_Config_r13.nprach_CP_Length_r13;
@@ -218,9 +230,6 @@ void config_sib2_fapi_NB_IoT(
       cfg->nb_iot_config.nprach_config_2_number_of_subcarriers.value = nprach_parameter->nprach_NumSubcarriers_r13;
       cfg->nb_iot_config.nprach_config_2_number_of_repetitions_per_attempt.value = nprach_parameter->numRepetitionsPerPreambleAttempt_r13;
       //rsrp_ThresholdsPrachInfoList_r13 -> optional
-    }else
-    {
-      LOG_E(MAC,"NPRACH Configuration isn't set properly\n");
     }
 
     LOG_I(MAC,"Fill parameters of FAPI NPRACH done\n");
@@ -393,8 +402,10 @@ void rrc_mac_config_req_NB_IoT(
       //LOG_I(MAC,"[CONFIG]SIB2/3-NB radioResourceConfigCommon Contents (partial)\n");
       NPRACH_Parameters_NB_r13_t* nprach_parameter;
 
+      const int nprach_count = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.count;
+
       //CE level 0
-      if ( radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0] != NULL) 
+      if ( nprach_count > 0 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0] != NULL) 
       {
         nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[0];
         LOG_I(MAC,"NPRACH CE 0 setting: NumRepetition: %ld Period: %ld size of list %d\n",nprach_parameter->numRepetitionsPerPreambleAttempt_r13,nprach_parameter->nprach_Periodicity_r13,radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.size);
@@ -417,7 +428,7 @@ void rrc_mac_config_req_NB_IoT(
         LOG_I(MAC,"NPRACH CE 0 setting: Rmax: %u G: %lf a: %lf\n",mac_inst->npdcch_config_common[0].R_max,mac_inst->npdcch_config_common[0].G,mac_inst->npdcch_config_common[0].a_offset);
       }
       //CE level 1
-      if ( radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1] != NULL) 
+      if ( nprach_count > 1 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1] != NULL) 
       {
         nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[1];
         LOG_I(MAC,"NPRACH CE 1 setting: NumRepetiion: %ld size of list %d\n",nprach_parameter->numRepetitionsPerPreambleAttempt_r13,radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.size);
@@ -431,7 +442,7 @@ void rrc_mac_config_req_NB_IoT(
         LOG_I(MAC,"NPRACH CE 1 setting: Rmax: %u G: %lf a: %lf\n",mac_inst->npdcch_config_common[1].R_max,mac_inst->npdcch_config_common[1].G,mac_inst->npdcch_config_common[1].a_offset);
       }
       //CE level 2
-      if ( radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2] != NULL) 
+      if ( nprach_count > 2 && radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2] != NULL) 
       {
         nprach_parameter = radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.array[2];
         LOG_I(MAC,"NPRACH CE 2 setting: NumRepetiion: %ld size of list %d\n",nprach_parameter->numRepetitionsPerPreambleAttempt_r13,radioResourceConfigCommon->nprach_Config_r13.nprach_ParametersList_r13.list.size);
@@ -480,8 +491,13 @@ void rrc_mac_config_req_NB_IoT(
       if (radioResourceConfigCommon!=NULL) 
       {
         AssertFatal( mac_inst->if_inst_NB_IoT->PHY_config_req != NULL, "rrc_mac_config_req_eNB_NB_IoT: PHY_config_req pointer function is NULL\n");
-        PHY_Config_NB_IoT_t phycfg;
+        PHY_Config_NB_IoT_t phycfg = {0};
         phycfg.mod_id = Mod_idP;
+        phycfg.CC_id = CC_idP;
+        phycfg.rnti = rntiP;
+        phycfg.get_MIB = (ded_flag == 0);
+        phycfg.get_COMMON = (radioResourceConfigCommon != NULL);
+        phycfg.get_DEDICATED = (physicalConfigDedicated != NULL);
         phycfg.cfg    = &mac_inst->config;
     
         if (mac_inst->if_inst_NB_IoT->PHY_config_req) 

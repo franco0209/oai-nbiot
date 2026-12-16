@@ -159,9 +159,26 @@ uint8_t do_MIB_NB_IoT(
   mib_NB_IoT->message.systemInfoValueTag_r13= 0;
   mib_NB_IoT->message.ab_Enabled_r13 = 0;
 
-  //to be decided
-  mib_NB_IoT->message.operationModeInfo_r13.present = MasterInformationBlock_NB__operationModeInfo_r13_PR_inband_SamePCI_r13;
-  mib_NB_IoT->message.operationModeInfo_r13.choice.inband_SamePCI_r13.eutra_CRS_SequenceInfo_r13 = nbiot_crs_seq_info(N_RB_DL, NBIOT_ANCHOR_PRB); /* TS 36.213 Tabla 16.0-1 (Narrowcast-NB) */
+  // Narrowcast-NB: OAI_NB_OPMODE=guardband|standalone (default: inband-SamePCI)
+  {
+    const char *opm = getenv("OAI_NB_OPMODE");
+    static uint8_t nb_op_spare = 0;
+    if (opm && strcmp(opm, "guardband") == 0) {
+      mib_NB_IoT->message.operationModeInfo_r13.present = MasterInformationBlock_NB__operationModeInfo_r13_PR_guardband_r13;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.guardband_r13.rasterOffset_r13 = ChannelRasterOffset_NB_r13_khz7dot5;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.guardband_r13.spare.buf = &nb_op_spare;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.guardband_r13.spare.size = 1;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.guardband_r13.spare.bits_unused = 5;
+    } else if (opm && strcmp(opm, "standalone") == 0) {
+      mib_NB_IoT->message.operationModeInfo_r13.present = MasterInformationBlock_NB__operationModeInfo_r13_PR_standalone_r13;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.standalone_r13.spare.buf = &nb_op_spare;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.standalone_r13.spare.size = 1;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.standalone_r13.spare.bits_unused = 3;
+    } else {
+      mib_NB_IoT->message.operationModeInfo_r13.present = MasterInformationBlock_NB__operationModeInfo_r13_PR_inband_SamePCI_r13;
+      mib_NB_IoT->message.operationModeInfo_r13.choice.inband_SamePCI_r13.eutra_CRS_SequenceInfo_r13 = nbiot_crs_seq_info(N_RB_DL, NBIOT_ANCHOR_PRB); /* TS 36.213 Tabla 16.0-1 (Narrowcast-NB) */
+    }
+  }
 
  // printf("[MIB] Intialization of frame information ,sfn_MSB %x, hsfn_LSB %x\n",
  //        (uint32_t)sfn_MSB,
@@ -290,8 +307,8 @@ uint8_t do_SIB1_NB_IoT(uint8_t Mod_id, int CC_id,
   //still set to "notReserved" as in the previous case
   PLMN_identity_info_NB_IoT.cellReservedForOperatorUse_r13=PLMN_IdentityInfo_NB_r13__cellReservedForOperatorUse_r13_notReserved;
 
-  *attachWithoutPDN_Connectivity = 0;
-  PLMN_identity_info_NB_IoT.attachWithoutPDN_Connectivity_r13 = attachWithoutPDN_Connectivity;
+  /* Narrowcast-NB: Open5GS usa UP (sin CP-CIoT / Attach sin PDN). */
+  PLMN_identity_info_NB_IoT.attachWithoutPDN_Connectivity_r13 = NULL;
 
   ASN_SEQUENCE_ADD(&(*sib1_NB_IoT)->cellAccessRelatedInfo_r13.plmn_IdentityList_r13.list,&PLMN_identity_info_NB_IoT);
 
@@ -328,12 +345,12 @@ uint8_t do_SIB1_NB_IoT(uint8_t Mod_id, int CC_id,
   //Still set to "notBarred" as in the previous case
   (*sib1_NB_IoT)->cellAccessRelatedInfo_r13.cellBarred_r13=SystemInformationBlockType1_NB__cellAccessRelatedInfo_r13__cellBarred_r13_notBarred;
 
-  //Still Set to "notAllowed" like in the previous case
-  (*sib1_NB_IoT)->cellAccessRelatedInfo_r13.intraFreqReselection_r13=SystemInformationBlockType1_NB__cellAccessRelatedInfo_r13__intraFreqReselection_r13_notAllowed;
+  //Still Set to "allowed" for normal camping
+  (*sib1_NB_IoT)->cellAccessRelatedInfo_r13.intraFreqReselection_r13=SystemInformationBlockType1_NB__cellAccessRelatedInfo_r13__intraFreqReselection_r13_allowed;
 
 
-  (*sib1_NB_IoT)->cellSelectionInfo_r13.q_RxLevMin_r13=-65; //which value?? TS 36.331 V14.2.1 pag. 589
-  (*sib1_NB_IoT)->cellSelectionInfo_r13.q_QualMin_r13 =-22; //FIXME new parameter for SIB1-NB, not present in SIB1 (for cell reselection but if not used the UE should apply the default value)
+  (*sib1_NB_IoT)->cellSelectionInfo_r13.q_RxLevMin_r13=-70; /* -140 dBm (min TS 36.331) */
+  (*sib1_NB_IoT)->cellSelectionInfo_r13.q_QualMin_r13 =-34; /* -34 dB (min TS 36.331) */
 
   (*sib1_NB_IoT)->p_Max_r13 = CALLOC(1, sizeof(P_Max_t));
   *((*sib1_NB_IoT)->p_Max_r13) = 23;
@@ -396,8 +413,15 @@ uint8_t do_SIB1_NB_IoT(uint8_t Mod_id, int CC_id,
   *nrs_CRS_PowerOffset= 0;
   (*sib1_NB_IoT)->nrs_CRS_PowerOffset_r13 = nrs_CRS_PowerOffset;
   */
-    *eutraControlRegionSize = 2;
-   (*sib1_NB_IoT)->eutraControlRegionSize_r13 = eutraControlRegionSize;
+  {
+    const char *opm = getenv("OAI_NB_OPMODE");
+    if (opm && (strcmp(opm, "guardband") == 0 || strcmp(opm, "standalone") == 0)) {
+      (*sib1_NB_IoT)->eutraControlRegionSize_r13 = NULL;
+    } else {
+      *eutraControlRegionSize = 2;
+      (*sib1_NB_IoT)->eutraControlRegionSize_r13 = eutraControlRegionSize;
+    }
+  }
 #ifdef XER_PRINT //generate xml files
   xer_fprint(stdout, &asn_DEF_BCCH_DL_SCH_Message_NB, (void*)bcch_message);
 #endif
@@ -483,11 +507,9 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   sib2_NB_IoT = carrier->sib2_NB_IoT;
   sib3_NB_IoT = carrier->sib3_NB_IoT;
 
-  nprach_parameters = (NPRACH_Parameters_NB_r13_t *) malloc (3*sizeof(NPRACH_Parameters_NB_r13_t));
+  nprach_parameters = (NPRACH_Parameters_NB_r13_t *) malloc (sizeof(NPRACH_Parameters_NB_r13_t));
 
   memset(&nprach_parameters[0],0,sizeof(NPRACH_Parameters_NB_r13_t));
-  memset(&nprach_parameters[1],0,sizeof(NPRACH_Parameters_NB_r13_t));
-  memset(&nprach_parameters[2],0,sizeof(NPRACH_Parameters_NB_r13_t));
 
 /// SIB2-NB-----------------------------------------
 
@@ -507,9 +529,7 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   ASN_SEQUENCE_ADD(&sib2_NB_IoT->radioResourceConfigCommon_r13.rach_ConfigCommon_r13.rach_InfoList_r13.list,&rach_Info_NB_IoT);
 
   //TS 36.331 pag 614 --> if not present the value to infinity sould be used
-  *connEstFailOffset = 0;
-  
-  sib2_NB_IoT->radioResourceConfigCommon_r13.rach_ConfigCommon_r13.connEstFailOffset_r13 = connEstFailOffset; /*OPTIONAL*/
+  sib2_NB_IoT->radioResourceConfigCommon_r13.rach_ConfigCommon_r13.connEstFailOffset_r13 = NULL; /*OPTIONAL*/
 
 
   // BCCH-Config-NB-IoT----------------------------------------------------------------
@@ -519,7 +539,7 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   // PCCH-Config-NB-IoT-----------------------------------------------------------------
   sib2_NB_IoT->radioResourceConfigCommon_r13.pcch_Config_r13.defaultPagingCycle_r13
     = configuration->pcch_defaultPagingCycle_NB[CC_id];
-  sib2_NB_IoT->radioResourceConfigCommon_r13.pcch_Config_r13.nB_r13 = configuration->pcch_nB_NB[CC_id];
+  sib2_NB_IoT->radioResourceConfigCommon_r13.pcch_Config_r13.nB_r13 = PCCH_Config_NB_r13__nB_r13_oneT;
   sib2_NB_IoT->radioResourceConfigCommon_r13.pcch_Config_r13.npdcch_NumRepetitionPaging_r13 = configuration-> pcch_npdcch_NumRepetitionPaging_NB[CC_id];
 
   //NPRACH-Config-NB-IoT-----------------------------------------------------------------
@@ -532,7 +552,9 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
 //   rsrp_range = configuration->nprach_rsrp_range_NB;
 //   ASN_SEQUENCE_ADD(&rsrp_ThresholdsPrachInfoList->list,rsrp_range);
 
-  // According configuration to set the 3 CE level configuration setting, for the initial testing, only consider the CE 0, since there is only one set of parameters.
+  /* Narrowcast-NB: TS 36.331 6.7.3.2 exige un solo recurso NPRACH cuando
+   * rsrp-ThresholdsPrachInfoList-r13 está ausente (coherente con rach-InfoList-r13
+   * y ack-NACK-NumRepetitions-Msg4-r13, que tienen una entrada). */
 
   nprach_parameters[0].nprach_Periodicity_r13               = configuration->nprach_Periodicity[CC_id];
   nprach_parameters[0].nprach_StartTime_r13                 = configuration->nprach_StartTime[CC_id];
@@ -545,33 +567,8 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   nprach_parameters[0].npdcch_StartSF_CSS_RA_r13            = configuration->npdcch_StartSF_CSS_RA[CC_id];
   nprach_parameters[0].npdcch_Offset_RA_r13                 = configuration->npdcch_Offset_RA[CC_id];
 
-  nprach_parameters[1].nprach_Periodicity_r13               = configuration->nprach_Periodicity[CC_id];
-  nprach_parameters[1].nprach_StartTime_r13                 = configuration->nprach_StartTime[CC_id];
-  nprach_parameters[1].nprach_SubcarrierOffset_r13          = configuration->nprach_SubcarrierOffset[CC_id];
-  nprach_parameters[1].nprach_NumSubcarriers_r13            = configuration->nprach_NumSubcarriers[CC_id];
-  nprach_parameters[1].numRepetitionsPerPreambleAttempt_r13 = configuration->numRepetitionsPerPreambleAttempt_NB[CC_id];
-  nprach_parameters[1].nprach_SubcarrierMSG3_RangeStart_r13 = configuration->nprach_SubcarrierMSG3_RangeStart[CC_id];
-  nprach_parameters[1].maxNumPreambleAttemptCE_r13          = configuration->maxNumPreambleAttemptCE_NB[CC_id];
-  nprach_parameters[1].npdcch_NumRepetitions_RA_r13         = configuration->npdcch_NumRepetitions_RA[CC_id];
-  nprach_parameters[1].npdcch_StartSF_CSS_RA_r13            = configuration->npdcch_StartSF_CSS_RA[CC_id];
-  nprach_parameters[1].npdcch_Offset_RA_r13                 = configuration->npdcch_Offset_RA[CC_id];
-
-  nprach_parameters[2].nprach_Periodicity_r13               = configuration->nprach_Periodicity[CC_id];
-  nprach_parameters[2].nprach_StartTime_r13                 = configuration->nprach_StartTime[CC_id];
-  nprach_parameters[2].nprach_SubcarrierOffset_r13          = configuration->nprach_SubcarrierOffset[CC_id];
-  nprach_parameters[2].nprach_NumSubcarriers_r13            = configuration->nprach_NumSubcarriers[CC_id];
-  nprach_parameters[2].numRepetitionsPerPreambleAttempt_r13 = configuration->numRepetitionsPerPreambleAttempt_NB[CC_id];
-  nprach_parameters[2].nprach_SubcarrierMSG3_RangeStart_r13 = configuration->nprach_SubcarrierMSG3_RangeStart[CC_id];
-  nprach_parameters[2].maxNumPreambleAttemptCE_r13          = configuration->maxNumPreambleAttemptCE_NB[CC_id];
-  nprach_parameters[2].npdcch_NumRepetitions_RA_r13         = configuration->npdcch_NumRepetitions_RA[CC_id];
-  nprach_parameters[2].npdcch_StartSF_CSS_RA_r13            = configuration->npdcch_StartSF_CSS_RA[CC_id];
-  nprach_parameters[2].npdcch_Offset_RA_r13                 = configuration->npdcch_Offset_RA[CC_id];
-
-
-  //nprach_parameterList have a max size of 3 possible nprach configuration (see maxNPRACH_Resources_NB_r13)
+  //nprach_parameterList size must match 1 + len(rsrp-ThresholdsPrachInfoList-r13)
   ASN_SEQUENCE_ADD(&sib2_NB_IoT->radioResourceConfigCommon_r13.nprach_Config_r13.nprach_ParametersList_r13.list,&nprach_parameters[0]);
-  ASN_SEQUENCE_ADD(&sib2_NB_IoT->radioResourceConfigCommon_r13.nprach_Config_r13.nprach_ParametersList_r13.list,&nprach_parameters[1]);
-  ASN_SEQUENCE_ADD(&sib2_NB_IoT->radioResourceConfigCommon_r13.nprach_Config_r13.nprach_ParametersList_r13.list,&nprach_parameters[2]);
   
   // NPDSCH-Config NB-IOT
   sib2_NB_IoT->radioResourceConfigCommon_r13.npdsch_ConfigCommon_r13.nrs_Power_r13= configuration->npdsch_nrs_Power[CC_id];
@@ -582,8 +579,7 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   ack_nack_repetition = configuration-> npusch_ack_nack_numRepetitions_NB[CC_id]; //is an enumerative
   ASN_SEQUENCE_ADD(&(sib2_NB_IoT->radioResourceConfigCommon_r13.npusch_ConfigCommon_r13.ack_NACK_NumRepetitions_Msg4_r13.list) ,&ack_nack_repetition);
 
-  *srs_SubframeConfig = configuration->npusch_srs_SubframeConfig_NB[CC_id];
-  sib2_NB_IoT->radioResourceConfigCommon_r13.npusch_ConfigCommon_r13.srs_SubframeConfig_r13= srs_SubframeConfig; /*OPTIONAL*/
+  sib2_NB_IoT->radioResourceConfigCommon_r13.npusch_ConfigCommon_r13.srs_SubframeConfig_r13 = NULL; /*OPTIONAL*/
 
 
   /*OPTIONAL*/
@@ -611,11 +607,7 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
 
 
   //dl_GAP---------------------------------------------------------------------------------/*OPTIONAL*/
-  dl_Gap = CALLOC(1,sizeof(struct DL_GapConfig_NB_r13));
-  dl_Gap->dl_GapDurationCoeff_r13= configuration-> dl_GapDurationCoeff_NB[CC_id];
-  dl_Gap->dl_GapPeriodicity_r13= configuration->dl_GapPeriodicity_NB[CC_id];
-  dl_Gap->dl_GapThreshold_r13= configuration->dl_GapThreshold_NB[CC_id];
-  sib2_NB_IoT->radioResourceConfigCommon_r13.dl_Gap_r13 = dl_Gap;
+  sib2_NB_IoT->radioResourceConfigCommon_r13.dl_Gap_r13 = NULL;
 
 
   // uplinkPowerControlCommon - NB-IoT------------------------------------------------------
@@ -649,7 +641,7 @@ uint8_t do_SIB23_NB_IoT(uint8_t Mod_id,
   sib3_NB_IoT->intraFreqCellReselectionInfo_r13.q_RxLevMin_r13 = -70;
   //new
   sib3_NB_IoT->intraFreqCellReselectionInfo_r13.q_QualMin_r13 = CALLOC(1,sizeof(*sib3_NB_IoT->intraFreqCellReselectionInfo_r13.q_QualMin_r13));
-  *(sib3_NB_IoT->intraFreqCellReselectionInfo_r13.q_QualMin_r13)= -22; //a caso
+  *(sib3_NB_IoT->intraFreqCellReselectionInfo_r13.q_QualMin_r13)= -34;
 
   sib3_NB_IoT->intraFreqCellReselectionInfo_r13.p_Max_r13 = NULL;
   sib3_NB_IoT->intraFreqCellReselectionInfo_r13.s_IntraSearchP_r13 = 31; // s_intraSearch --> s_intraSearchP!!! (they call in a different way)
@@ -858,11 +850,11 @@ uint8_t do_RRCConnectionSetup_NB_IoT(
  // NPDCCH
  physicalConfigDedicated2_NB_IoT->npdcch_ConfigDedicated_r13->npdcch_NumRepetitions_r13 =NPDCCH_ConfigDedicated_NB_r13__npdcch_NumRepetitions_r13_r4;
  physicalConfigDedicated2_NB_IoT->npdcch_ConfigDedicated_r13->npdcch_Offset_USS_r13 =NPDCCH_ConfigDedicated_NB_r13__npdcch_Offset_USS_r13_oneFourth;
- physicalConfigDedicated2_NB_IoT->npdcch_ConfigDedicated_r13->npdcch_StartSF_USS_r13=NPDCCH_ConfigDedicated_NB_r13__npdcch_StartSF_USS_r13_v2;
+ physicalConfigDedicated2_NB_IoT->npdcch_ConfigDedicated_r13->npdcch_StartSF_USS_r13=getenv("OAI_NB_USS_G8") ? NPDCCH_ConfigDedicated_NB_r13__npdcch_StartSF_USS_r13_v8 : NPDCCH_ConfigDedicated_NB_r13__npdcch_StartSF_USS_r13_v2;
 
  // NPUSCH
  npusch_repetitions = CALLOC(1, sizeof(long));
- *npusch_repetitions = ACK_NACK_NumRepetitions_NB_r13_r8;
+ *npusch_repetitions = getenv("OAI_NB_FIX16") ? ACK_NACK_NumRepetitions_NB_r13_r1 : ACK_NACK_NumRepetitions_NB_r13_r8;
  physicalConfigDedicated2_NB_IoT->npusch_ConfigDedicated_r13->ack_NACK_NumRepetitions_r13= npusch_repetitions;
  npusch_AllSymbols= CALLOC(1, sizeof(BOOLEAN_t));
  *npusch_AllSymbols= 1; //TRUE
@@ -892,6 +884,7 @@ uint8_t do_RRCConnectionSetup_NB_IoT(
  //ul_SCH_Config = CALLOC(1,sizeof(*ul_SCH_Config));
  mac_main_config_NB_IoT->choice.explicitValue_r13.ul_SCH_Config_r13->periodicBSR_Timer_r13 = CALLOC(1,sizeof(*mac_main_config_NB_IoT->choice.explicitValue_r13.ul_SCH_Config_r13->periodicBSR_Timer_r13));
  *(mac_main_config_NB_IoT->choice.explicitValue_r13.ul_SCH_Config_r13->periodicBSR_Timer_r13) = 2;
+ if (getenv("OAI_NB_FIX16")) mac_main_config_NB_IoT->choice.explicitValue_r13.timeAlignmentTimerDedicated_r13 = TimeAlignmentTimer_infinity; /* Narrowcast-NB */
  mac_main_config_NB_IoT->choice.explicitValue_r13.ul_SCH_Config_r13->retxBSR_Timer_r13 = 6; // RetxBSR_Timer_NB_r13_pp512, 6 = iffinitiy
 
  //mac_main_config_NB_IoT->present = RadioResourceConfigDedicated_NB_r13__mac_MainConfig_r13_PR_explicitValue_r13;

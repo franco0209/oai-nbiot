@@ -161,7 +161,15 @@ int dlsch_modulation_NB_IoT(int32_t 				**txdataF,
 	RB_IoT_ID 			=  NB_IoT_RB_ID;
 	// step  5, 6, 7   									 	// modulation and mapping (slot 1, symbols 0..3)
 	for (l=control_region_size; l<14; l++) { 								 	// loop on OFDM symbols	
-		if((l>=4 && l<=7) || (l>=11 && l<=13))
+		if (control_region_size == 0) {
+			/* Guardband / standalone: only NRS symbols (5, 6, 12, 13), no LTE CRS */
+			if (l == 5 || l == 6 || l == 12 || l == 13) {
+				pilots = 1;
+				pilot_shift = (l == 6 || l == 13);
+			} else {
+				pilots = 0;
+			}
+		} else if((l>=4 && l<=7) || (l>=11 && l<=13))
 		{
 			pilots = 1;
 			pilot_shift = (l==4 || l==6 || l==11 || l==13); /* Narrowcast-NB */

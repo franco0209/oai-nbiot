@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include "UTIL/LOG/log.h"
 #include "RRC/LITE/MESSAGES/asn1_msg_NB_IoT.h"
+#include "SystemInformation-NB.h"
 #include <per_decoder.h>
 
 // The standalone test has no ITTI logging thread.
@@ -61,10 +62,44 @@ static void check_sib1(unsigned tac, unsigned identity, int band, int digits, un
   ASN_STRUCT_FREE(asn_DEF_BCCH_DL_SCH_Message_NB, msg);
 }
 
+static void check_sib2(void)
+{
+  static rrc_eNB_carrier_data_NB_IoT_t carrier;
+  uint8_t bytes[900] = {0};
+  carrier.SIB23_NB_IoT = bytes;
+  RrcConfigurationReq cfg = {0};
+
+  unsigned size = do_SIB23_NB_IoT(0, 0, &carrier, &cfg);
+  assert(size && size <= sizeof(bytes));
+  void *decoded = NULL;
+  asn_dec_rval_t rv = uper_decode_complete(NULL, &asn_DEF_BCCH_DL_SCH_Message_NB,
+                                          &decoded, bytes, size);
+  assert(rv.code == RC_OK && rv.consumed == size);
+  BCCH_DL_SCH_Message_NB_t *msg = decoded;
+  assert(msg->message.present == BCCH_DL_SCH_MessageType_NB_PR_c1);
+  assert(msg->message.choice.c1.present ==
+         BCCH_DL_SCH_MessageType_NB__c1_PR_systemInformation_r13);
+  SystemInformation_NB_t *si = &msg->message.choice.c1.choice.systemInformation_r13;
+  assert(si->criticalExtensions.present ==
+         SystemInformation_NB__criticalExtensions_PR_systemInformation_r13);
+  SystemInformation_NB_r13_IEs_t *ies = &si->criticalExtensions.choice.systemInformation_r13;
+  assert(ies->sib_TypeAndInfo_r13.list.count == 2);
+  assert(ies->sib_TypeAndInfo_r13.list.array[0]->present ==
+         SystemInformation_NB_r13_IEs__sib_TypeAndInfo_r13__Member_PR_sib2_r13);
+  RadioResourceConfigCommonSIB_NB_r13_t *rrc =
+      &ies->sib_TypeAndInfo_r13.list.array[0]->choice.sib2_r13.radioResourceConfigCommon_r13;
+  assert(rrc->nprach_Config_r13.rsrp_ThresholdsPrachInfoList_r13 == NULL);
+  assert(rrc->nprach_Config_r13.nprach_ParametersList_r13.list.count == 1);
+  assert(rrc->rach_ConfigCommon_r13.rach_InfoList_r13.list.count == 1);
+  assert(rrc->npusch_ConfigCommon_r13.ack_NACK_NumRepetitions_Msg4_r13.list.count == 1);
+  ASN_STRUCT_FREE(asn_DEF_BCCH_DL_SCH_Message_NB, msg);
+}
+
 int main(void)
 {
   check_sib1(0x1234, 0xabcde01, 8, 2, 0);
   check_sib1(0xcafe, 0x1234567, 28, 3, 1023);
-  puts("SIB1-NB PASS");
+  check_sib2();
+  puts("SIB1-NB & SIB2-NB PASS");
   return 0;
 }

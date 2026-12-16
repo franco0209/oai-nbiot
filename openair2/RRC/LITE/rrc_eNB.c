@@ -1,3 +1,4 @@
+#include <stdlib.h> /* getenv: patch16 */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
  * contributor license agreements.  See the NOTICE file distributed with
@@ -137,7 +138,7 @@ uint8_t* generate_msg4_NB_IoT(rrc_eNB_carrier_data_NB_IoT_t *carrier)
 
   rrc_eNB_ue_context_NB_IoT_t* ue_context_pP_NB_IoT;
       
-  ue_context_pP_NB_IoT = (rrc_eNB_ue_context_NB_IoT_t*)malloc(sizeof(rrc_eNB_ue_context_NB_IoT_t));
+  ue_context_pP_NB_IoT = (rrc_eNB_ue_context_NB_IoT_t*)calloc(1, sizeof(rrc_eNB_ue_context_NB_IoT_t));
 
   SRB_ToAddModList_NB_r13_t  **SRB_configList_NB_IoT;
 
@@ -4574,6 +4575,7 @@ rrc_eNB_decode_ccch_NB_IoT(
 #   endif
                                ,NULL);
 
+      { extern int nbiot_rlc_reset; nbiot_rlc_reset = ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) ? 1 : 0; } /* Narrowcast-NB */
       rrc_rlc_config_asn1_req(ctxt_pP,
                               ue_context_p->ue_context.SRB_configList,
                               (DRB_ToAddModList_t*) NULL,
@@ -4582,6 +4584,7 @@ rrc_eNB_decode_ccch_NB_IoT(
                               , (PMCH_InfoList_r9_t *) NULL
 #   endif
                              );
+      { extern int nbiot_rlc_reset; nbiot_rlc_reset = 0; }
 #endif //NO_RRM
 
       break;

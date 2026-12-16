@@ -196,6 +196,8 @@ rlc_am_release (
   // empty
 }
 //-----------------------------------------------------------------------------
+/* Narrowcast-NB: 1 mientras RRC configura una conexion NUEVA: empezar con numeracion limpia */
+int nbiot_rlc_reset = 0;
 void
 config_req_rlc_am (
   const protocol_ctxt_t* const ctxt_pP,
@@ -223,6 +225,7 @@ config_req_rlc_am (
           config_am_pP->t_poll_retransmit,
           config_am_pP->t_reordering,
           config_am_pP->t_status_prohibit);
+    if (nbiot_rlc_reset && l_rlc_p->initialized == TRUE) rlc_am_cleanup(l_rlc_p);
     rlc_am_init(ctxt_pP, l_rlc_p);
     rlc_am_set_debug_infos(ctxt_pP, l_rlc_p, srb_flagP, rb_idP, chan_idP);
     rlc_am_configure(ctxt_pP, l_rlc_p,
@@ -302,6 +305,7 @@ void config_req_rlc_am_asn1 (
             am_t_Reordering_tab[config_am_pP->dl_AM_RLC.t_Reordering],
             t_StatusProhibit_tab[config_am_pP->dl_AM_RLC.t_StatusProhibit]);
 
+      if (nbiot_rlc_reset && l_rlc_p->initialized == TRUE) rlc_am_cleanup(l_rlc_p);
       rlc_am_init(ctxt_pP, l_rlc_p);
       rlc_am_set_debug_infos(ctxt_pP, l_rlc_p, srb_flagP, rb_idP, chan_idP);
       rlc_am_configure(ctxt_pP, l_rlc_p,
@@ -572,7 +576,7 @@ rlc_am_mac_status_indication (
   rlc->last_absolute_subframe_status_indication = PROTOCOL_CTXT_TIME_MILLI_SECONDS(ctxt_pP);
 
   rlc->nb_bytes_requested_by_mac = tb_sizeP;
-  printf("********nb_bytes_req=%d********\n",rlc->nb_bytes_requested_by_mac);
+  if (tb_sizeP) printf("********nb_bytes_req=%d********\n",rlc->nb_bytes_requested_by_mac);
   status_resp.buffer_occupancy_in_bytes = rlc_am_get_buffer_occupancy_in_bytes(ctxt_pP, rlc);
 
   // For eNB scheduler : Add Max RLC header size for new PDU

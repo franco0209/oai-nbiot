@@ -1,3 +1,4 @@
+#include <stdlib.h> /* getenv: patch16 */
 /* Modified for Narrowcast-NB (2026-12): valid MCS for CE level 0. */
 /*
  * Licensed to the OpenAirInterface (OAI) Software Alliance under one or more
@@ -152,10 +153,10 @@ int schedule_DL_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, UE_
 										1,
 										0,
 										DCCH0_NB_IoT,
-										TBS-3-rlc_control_pdu_size);
+										(getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP")) ? (TBS-5 > (int)rlc_control_pdu_size+10 ? TBS-5-rlc_control_pdu_size : 0) : TBS-3-rlc_control_pdu_size);
 		rlc_status2 = rlc_status2;
 		// Request the RLC for DATA PDU itself
-         rlc_data_pdu_size = mac_rlc_data_req(
+         rlc_data_pdu_size = ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP")) && TBS-5 <= (int)rlc_control_pdu_size+10) ? 0 : mac_rlc_data_req(
 					      module_id,
 					      UE_info->rnti,
 					      module_id,
@@ -176,8 +177,20 @@ int schedule_DL_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, UE_
             data_size = rlc_data_pdu_size + rlc_control_pdu_size;
 			if(data_size == 0)
 			{
+				if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) UE_info->direction = -1; /* Narrowcast-NB: nada que mandar, decide el supervisor */
 				LOG_D(MAC,"[%04d][DLSchedulerUSS][Fail] No data in DCCH0_NB_IoT\n", mac_inst->current_subframe);
 				return -1;
+			}
+			if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) { /* Narrowcast-NB */
+				uint8_t *q = UE_info->DLSCH_pdu.payload; const int c = rlc_control_pdu_size, d = rlc_data_pdu_size;
+				const uint32_t need = (c ? 2+c : 0) + (d ? 2+d : 0) + 1; /* +1: subcabecera de relleno */
+				TBS = get_tbs(need, I_tbs, &I_sf);
+				memset(q, 0, TBS);
+				if (c) { *q++ = 0x20|DCCH0_NB_IoT; *q++ = c; }
+				if (d) { *q++ = 0x20|DCCH0_NB_IoT; *q++ = d; }
+				*q++ = 0x1f;
+				memcpy(q, sdu_temp, c); memcpy(q+c, sdu_temp2, d);
+				goto nbiot_pdu_lista;
 			}
 			if(data_size>127)
 			{
@@ -205,6 +218,7 @@ int schedule_DL_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, UE_
             }
             printf("\n");
 
+			nbiot_pdu_lista: ;
 			}
 			else if (Receive_From_RLC == 1)
 			{
@@ -299,7 +313,7 @@ int schedule_DL_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, UE_
 		              if(end_flagHARQ!=-1)
 		              {
 		                //LOG_D(MAC,"[%04d][DLSchedulerUSS] Allocate HARQ feedback subframe %d to subframe %d\n", mac_inst->current_subframe, HARQ_info->sf_start, HARQ_info->sf_end);
-		                HARQ_info->ACK_NACK_resource_field=get_resource_field_value(HARQ_info->subcarrier_indication, get_scheduling_delay(HARQ_delay, UE_info->R_max));
+		                HARQ_info->ACK_NACK_resource_field=get_resource_field_value(HARQ_info->subcarrier_indication, getenv("OAI_NB_FIX16") ? get_HARQ_delay(1, HARQ_delay) : get_scheduling_delay(HARQ_delay, UE_info->R_max));
 		                //toggle NDI
 		                if(flag_retransmission==0)
 		                {
@@ -368,6 +382,13 @@ int schedule_DL_NB_IoT(module_id_t module_id, eNB_MAC_INST_NB_IoT *mac_inst, UE_
 
 	}
 	UE_sched_ctrl_info->flag_schedule_success=0;
+	if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) { /* Narrowcast-NB */
+		available_resource_DL_t *n1 = available_resource_DL; available_resource_UL_t *n2 = available_resource_UL->singletone1_Head; int k; char b[400]; int l = 0;
+		for (k = 0; n1 != NULL && k < 6; k++, n1 = n1->next) l += sprintf(b+l, " %d-%d", n1->start_subframe, n1->end_subframe);
+		l += sprintf(b+l, " | UL");
+		for (k = 0; n2 != NULL && k < 6; k++, n2 = n2->next) l += sprintf(b+l, " %d-%d", n2->start_subframe, n2->end_subframe);
+		LOG_N(MAC,"[%04d] bajada sin hueco: CCH %d SCH %d HARQ %d | DL%s\n", mac_inst->current_subframe, end_flagCCH, end_flagSCH, end_flagHARQ, b);
+	}
 
 	/*Resource allocate fail*/
 	if((end_flagCCH==-1)||(end_flagSCH==-1)||(end_flagHARQ==-1))
@@ -625,10 +646,11 @@ void fill_DCI_N1(DCIFormatN1_t *DCI_N1, UE_TEMPLATE_NB_IoT *UE_info, UE_SCHED_CT
 
 void generate_scheduling_result_DL(uint32_t NPDCCH_sf_end, uint32_t NPDCCH_sf_start, uint32_t NPDSCH_sf_end, uint32_t NPDSCH_sf_start, uint32_t HARQ_sf_end, uint32_t HARQ_sf_start, DCIFormatN1_t *DCI_pdu, rnti_t rnti, uint32_t TBS, uint8_t *DLSCH_pdu)
 {
+	LOG_N(MAC,"DATADCI %d-%d DATA %d-%d HARQ %d-%d TBS %d\n", NPDCCH_sf_start, NPDCCH_sf_end, NPDSCH_sf_start, NPDSCH_sf_end, HARQ_sf_start, HARQ_sf_end, TBS); /* Narrowcast-NB */
 	// create the schedule result node for this time transmission
 	schedule_result_t *NPDCCH_result = (schedule_result_t*)malloc(sizeof(schedule_result_t));
 	schedule_result_t *NPDSCH_result = (schedule_result_t*)malloc(sizeof(schedule_result_t));
-	schedule_result_t *HARQ_result = (schedule_result_t*)malloc(sizeof(schedule_result_t));
+	schedule_result_t *HARQ_result = (schedule_result_t*)calloc(1, sizeof(schedule_result_t));
 
 	schedule_result_t *tmp, *tmp1;
 	/*fill NPDCCH result*/
@@ -664,7 +686,7 @@ void generate_scheduling_result_DL(uint32_t NPDCCH_sf_end, uint32_t NPDCCH_sf_st
 	/*fill HARQ result*/
 	HARQ_result->rnti=rnti;
 	//HARQ_result->output_subframe = HARQ_subframe;
-	HARQ_result->output_subframe = HARQ_sf_start;
+	HARQ_result->output_subframe = HARQ_sf_start + (getenv("OAI_NB_FIX16") ? 3 : 0); /* Narrowcast-NB: igual que Msg3, Msg4 y UL; probado en el simulador */
 	HARQ_result->end_subframe = HARQ_sf_end;
 	HARQ_result->sdu_length = 0;
 	HARQ_result->direction = 0;

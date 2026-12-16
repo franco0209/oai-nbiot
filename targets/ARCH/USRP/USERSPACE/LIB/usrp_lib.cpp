@@ -24,7 +24,9 @@
  * \author: HongliangXU : hong-liang-xu@agilent.com
  */
 
+#include "trace.hpp"
 #include "x300_rx.hpp"
+#include "x300_start.hpp"
 #include <string.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -107,9 +109,12 @@ static int trx_usrp_start(openair0_device *device) {
 
     usrp_state_t *s = (usrp_state_t*)device->priv;
 
+    if (device->type == USRP_X300_DEV) trace_nb::init();
     // init recv and send streaming
     uhd::stream_cmd_t cmd(uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
     cmd.time_spec = s->usrp->get_time_now() + uhd::time_spec_t(0.05);
+    if (device->type == USRP_X300_DEV)
+        cmd.time_spec = oai::x300_start(cmd.time_spec, s->sample_rate);
     cmd.stream_now = false; // start at constant delay
     s->rx_stream->issue_stream_cmd(cmd);
 
@@ -149,6 +154,7 @@ static int trx_usrp_write(openair0_device *device, openair0_timestamp timestamp,
     int ret=0;
     usrp_state_t *s = (usrp_state_t*)device->priv;
 
+    const auto tx_start = trace_nb::ns();
     s->tx_md.time_spec = uhd::time_spec_t::from_ticks(timestamp, s->sample_rate);
     s->tx_md.has_time_spec = flags;
 
@@ -182,6 +188,13 @@ static int trx_usrp_write(openair0_device *device, openair0_timestamp timestamp,
 
 
 
+    if (device->type == USRP_X300_DEV) {
+        const auto end = trace_nb::ns();
+        uhd::async_metadata_t msg;
+        const bool got = s->tx_stream->recv_async_msg(msg,0.0);
+        trace_nb::record(tx_start,end,timestamp,ret,got ? int(msg.event_code) : 0,1,
+            got && msg.has_time_spec ? (int64_t)msg.time_spec.to_ticks(s->sample_rate) : -1);
+    }
     if (ret != nsamps)
         LOG_E(PHY,"[xmit] tx samples %d != %d\n",ret,nsamps);
 
@@ -247,7 +260,9 @@ static int trx_usrp_read(openair0_device *device, openair0_timestamp *ptimestamp
             }
         }
     } else if (device->type == USRP_X300_DEV) {
+        const auto rx_start = trace_nb::ns();
         const auto block = oai::read_x300(*s->rx_stream, s->rx_md, buff, cc, nsamps, s->sample_rate);
+        trace_nb::record(rx_start,trace_nb::ns(),block.first_tick,block.count,int(s->rx_md.error_code),0);
         s->rx_count += block.count;
         if (block.error) {
             LOG_E(PHY, "[recv] X300 %s: %d/%d samples, first=%lld, last=%lld, valid=%d, code=%d, %s\n",

@@ -32,6 +32,7 @@
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include "nb_tx_lead.h"
 #include <unistd.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -1009,6 +1010,8 @@ static void* eNB_thread_asynch_rxtx( void* param ) {
 
 
 
+static __thread int rf_tx_lead = 2;
+
 void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
 
   eNB_proc_t *proc = &eNB->proc;
@@ -1016,7 +1019,12 @@ void rx_rf(PHY_VARS_eNB *eNB,int *frame,int *subframe) {
   void *rxp[fp->nb_antennas_rx],*txp[fp->nb_antennas_tx]; 
   unsigned int rxs,txs;
   int i;
-  int tx_sfoffset = (eNB->single_thread_flag == 1) ? 3 : 2;
+  if (proc->first_rx) {
+    rf_tx_lead = nb_tx_lead(eNB->single_thread_flag == 1, fp->frame_type == FDD,
+                            eNB->proc_tx == proc_tx_full, getenv("OAI_NB_TX4"));
+    LOG_I(PHY, "RF TX lead %d subframes\n", rf_tx_lead);
+  }
+  const int tx_sfoffset = rf_tx_lead;
   openair0_timestamp ts,old_ts;
 
   if (proc->first_rx==0) {

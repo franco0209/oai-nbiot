@@ -153,7 +153,7 @@ void init_mac_NB_IoT(eNB_MAC_INST_NB_IoT *mac_inst)
     //(mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.G = mac_inst->rrc_config.npdcch_ConfigDedicated[i].G;
     //(mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.a_offset = mac_inst->rrc_config.npdcch_ConfigDedicated[i].a_offset;
     (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.R_max = 4;
-    (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.G = 2;
+    (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.G = getenv("OAI_NB_USS_G8") ? 8 : 2;
     (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.a_offset = 0.25f;
     (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.T = (uint32_t)((double)(mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.R_max * (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.G);
     (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.ss_start_uss = (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.T * (mac_inst->UE_list_spec+i)->NPDCCH_config_dedicated.a_offset;

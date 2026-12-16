@@ -1,3 +1,4 @@
+#include <stdlib.h> /* getenv: patch16 */
 #include "IF_Module_L2_primitives_NB_IoT.h"
 #include "LAYER2/MAC/proto_NB_IoT.h"
 #include "LAYER2/MAC/extern_NB_IoT.h"
@@ -75,6 +76,38 @@ void enable_msg3_simulation(UL_IND_NB_IoT_t *UL_INFO, int i)
 	}
   }
 }
+extern int nbiot_ul_ndi, nbiot_ul_wait, nbiot_ul_end, nbiot_ul_lost, nbiot_ul_last, nbiot_dl_tries;
+static int nbiot_ra_until = 0; /* no dar turnos mientras hay un acceso aleatorio en curso */
+/* Narrowcast-NB: decide que toca (bajada, subida o esperar) para el unico modem conectado. Se llama en cada subtrama. */
+static void nbiot_supervisor(int now, int frame, int subframe)
+{
+  UE_TEMPLATE_NB_IoT *u = get_ue_from_rnti(mac_inst, 0x0101);
+  mac_rlc_status_resp_t st;
+  static int polls = 0;
+  if (u == NULL || u->RRC_connected != 1) { polls = 0; waiting_flag_from_RLC = 0; return; }
+  if (nbiot_ul_wait) {
+    if (now < nbiot_ul_end + 12) return;
+    nbiot_ul_wait = 0; nbiot_ul_last = now; /* no llego: mismo NDI y mismo tamano, el modem lo repite */
+    if (u->direction == -1 && ++nbiot_ul_lost <= 12) {
+      LOG_N(MAC,"SUBIDA perdida, se repite el turno (%d)\n", nbiot_ul_lost);
+      if (u->ul_total_buffer <= 0) u->ul_total_buffer = 60;
+      u->direction = 0;
+    }
+    return;
+  }
+  if (u->direction != -1) return; /* ya hay algo en marcha */
+  if (now < nbiot_ra_until) return;
+  if (waiting_flag_from_RLC != 1 && (now & 7)) return;
+  st = mac_rlc_status_ind(0, 0x0101, 0, frame, subframe, 1, 0, DCCH0_NB_IoT, 0);
+  if (waiting_flag_from_RLC == 1 || st.bytes_in_buffer > 4) { /* hay datos (mas que un STATUS suelto) */
+    waiting_flag_from_RLC = 0; polls = 0; u->direction = 1; return;
+  }
+  if (u->ul_total_buffer > 0) { u->direction = 0; polls = 0; return; } /* el modem dijo que tiene datos */
+  if (nbiot_ul_lost <= 12 && polls < 200 && (nbiot_ul_last < 0 || now > nbiot_ul_last + 40)) { /* turno por si acaso */
+    polls++; nbiot_ul_last = now; u->ul_total_buffer = 60; u->direction = 0;
+  }
+}
+
 // Sched_INFO as a input for the scheduler
 void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
 {
@@ -98,6 +131,7 @@ void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
         if(UE_state_machine == initial_access )
         {
           // initiate_ra here, some useful inforamtion : 
+          nbiot_ra_until = UL_INFO->hypersfn*10240+UL_INFO->frame*10+UL_INFO->subframe + 600; /* Narrowcast-NB */
           LOG_D(MAC,"Init_RA_NB_IoT in, index of sc = %d\n",(UL_INFO->nrach_ind.nrach_pdu_list+i)->nrach_indication_rel13.initial_sc);
           init_RA_NB_IoT(mac_inst,
                       (UL_INFO->nrach_ind.nrach_pdu_list+i)->nrach_indication_rel13.initial_sc,
@@ -160,12 +194,21 @@ void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
     {
       //LOG_I(MAC,"Recieved Ack of DL Data, rnti : %x\n",UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].rx_ue_information.rnti);
       ue_info = get_ue_from_rnti(mac_inst,UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].rx_ue_information.rnti);
-      if (ue_info->direction==3)
+      if (ue_info == NULL) {
+        LOG_E(MAC,"HARQ DL de un RNTI desconocido: se ignora\n");
+      } else if (ue_info->direction==3)
       {
         if(UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].nb_harq_indication_fdd_rel13.harq_tb1==1)
         {  
           LOG_I(MAC,"This UE get the response of HARQ DL : ACK\n");
           ue_info->direction=0;
+          if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) { nbiot_dl_tries = 0; ue_info->direction = -1; nbiot_ul_last = -1; } /* decide nbiot_supervisor() */
+        }else if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP")))
+        {
+          extern int Receive_From_RLC;
+          LOG_N(MAC,"Datos de bajada: NACK, intento %d\n", nbiot_dl_tries+1);
+          if (++nbiot_dl_tries <= 6) { Receive_From_RLC = 1; ue_info->direction = 1; } /* reenvia la MAC PDU guardada */
+          else { nbiot_dl_tries = 0; ue_info->direction = -1; }
         }else
         {
           LOG_I(MAC,"This UE get the response of HARQ DL : ACK\n");
@@ -179,7 +222,18 @@ void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
       }
       else
       { 
-        if(first_msg4 == 0)
+        if (getenv("OAI_NB_FIX16"))
+        {
+          const uint16_t rn = UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].rx_ue_information.rnti;
+          if (UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].nb_harq_indication_fdd_rel13.harq_tb1==1 || getenv("OAI_NB_FAKE_MSG3")) {
+            LOG_I(MAC,"MSG4 ACK: UE %x conectado\n", rn);
+            receive_msg4_ack_NB_IoT(mac_inst, rn);
+          } else {
+            LOG_I(MAC,"MSG4 NACK: UE %x, se retransmite\n", rn);
+            msg4_do_retransmit_NB_IoT(mac_inst, rn);
+          }
+        }
+        else if(first_msg4 == 0)
         {
           receive_msg4_ack_NB_IoT(mac_inst,UL_INFO->nb_harq_ind.nb_harq_indication_body.nb_harq_pdu_list[0].rx_ue_information.rnti);
           first_msg4 = 1;
@@ -194,6 +248,7 @@ void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
     {
       for(i=0;i<UL_INFO->RX_NPUSCH.number_of_pdus;i++)
       {
+        nbiot_ra_until = 0; /* Narrowcast-NB */
         printf("The Receive MAC PDU:");
         int x = 0;
         for (x = 0; x < (UL_INFO->RX_NPUSCH.rx_pdu_list+i)->rx_indication_rel8.length; x ++)
@@ -222,11 +277,12 @@ void UL_indication_NB_IoT(UL_IND_NB_IoT_t *UL_INFO)
       LOG_D(MAC,"IF L2 hypersfn:%d frame: %d ,subframe: %d \n",UL_INFO->hypersfn,UL_INFO->frame,UL_INFO->subframe);
     }
     
-    if (waiting_flag_from_RLC == 1)
+    if ((getenv("OAI_NB_FIX16") && !getenv("OAI_NB_NOSUP"))) nbiot_supervisor(UL_INFO->hypersfn*10240+UL_INFO->frame*10+UL_INFO->subframe +4, UL_INFO->frame, UL_INFO->subframe);
+    else if (waiting_flag_from_RLC == 1)
     {
       tmp_rnti = 0x0101;
       ue_info = get_ue_from_rnti(mac_inst,tmp_rnti);
-      ue_info->direction=1;
+      if (ue_info != NULL) ue_info->direction=1;
       waiting_flag_from_RLC = 2;
     }
     abs_subframe = UL_INFO->hypersfn*10240+UL_INFO->frame*10+UL_INFO->subframe +4;

@@ -26,12 +26,12 @@
 #define MAX_NUM_DLSCH_SEGMENTS_NB_IoT 16
 #define MAX_NUM_ULSCH_SEGMENTS_NB_IoT MAX_NUM_DLSCH_SEGMENTS_NB_IoT
  
-#define MAX_NUM_BITS_IN_DL_PER_SF_NB_IoT 284   // case one NB-IoT antenna && one LTE antenna
+#define MAX_NUM_BITS_IN_DL_PER_SF_NB_IoT 320   // 160 REs * 2 bits/RE (guardband/standalone 1 NRS port)
 
 //// for NB-IoT
 #define MAX_NUM_CHANNEL_BITS_NB_IoT 3360 			//14 symbols * 12 sub-carriers * 10 SF * 2bits/RE  // to check during real tests
 
-#define MAX_NUM_DL_CHANNEL_BITS_NB_IoT 2840      //284* 10 SF // case In-band operation mode witn 1 NB-IoT antenna && 1 LTE antenna //
+#define MAX_NUM_DL_CHANNEL_BITS_NB_IoT 3200      //320 * 10 SF (supports guardband/standalone G=320)
 #define MAX_TBS_DL_SIZE_BITS_NB_IoT 680         // in release 13 // in release 14 = 2048      // ??? **** not sure
 
 typedef enum {
@@ -641,7 +641,7 @@ typedef struct {
 } NB_IoT_eNB_NPBCH_t;
 
 #define NPDCCH_A 23
-#define MAX_BITS_IN_SF 284   // maximum number of bits over one subframe
+#define MAX_BITS_IN_SF 320   // maximum number of bits over one subframe (guardband/standalone G=320)
 
 typedef struct {
   //the 2 LSB of the hsfn (the MSB are indicated by the SIB1-NB)

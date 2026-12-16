@@ -84,8 +84,8 @@ int scrambling_npbch_REs_rel_13_5_0(LTE_DL_FRAME_PARMS 	    *frame_parms,
   			*reset = 0; 
 			mem_jj = *jj;
   		}
-  		c_even = (*s>>*jj)&1; 
-		c_odd = (*s>>(*jj+1))&1;
+  		c_even = (*s >> ((*jj) & 31)) & 1;
+		c_odd = (*s >> (((*jj) + 1) & 31)) & 1;
   		if (c_even == c_odd){
   			if(c_even){
   				theta_re = 0;

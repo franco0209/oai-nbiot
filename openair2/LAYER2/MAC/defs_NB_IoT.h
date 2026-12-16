@@ -528,9 +528,9 @@ typedef struct RA_TEMPLATE_NB_IoT_s{
   struct RA_TEMPLATE_NB_IoT_s *next, *prev;
   boolean_t wait_msg4_ack;
   boolean_t wait_msg3_ack;
-  uint8_t rar_buffer[7];
+  uint8_t rar_buffer[85];   /* Narrowcast-NB: hasta 12 MAC RAR con OAI_NB_RAR_ALL */
   uint8_t *ccch_buffer;
-  uint8_t msg4_buffer[16];
+  uint8_t msg4_buffer[64]; /* Narrowcast-NB: Msg4 ocupa 18 bytes */
   uint8_t *msg4_rrc_buffer;
 } RA_TEMPLATE_NB_IoT;
 
